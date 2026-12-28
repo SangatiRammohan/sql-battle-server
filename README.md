@@ -1,0 +1,68 @@
+# SQL battle
+
+A game that teaches SQL from zero, with 500 levels and live 1v1 battles.
+
+- `web`: the app (React, JavaScript)
+- `src`: the server (Node.js, Express, Socket.IO, PostgreSQL)
+- Player queries run in a separate container with no internet and no access to the database.
+
+## Run on your computer (PowerShell)
+
+Docker Desktop must be running.
+
+```powershell
+npm run setup
+docker compose up --build -d
+curl.exe http://localhost:4150/health
+```
+
+Play at http://localhost:4150. To open the admin page, sign up first, then:
+
+```powershell
+docker compose exec api npm run make-admin -- your_username
+```
+
+The admin page is at http://localhost:4150/admin.
+
+| Need | Command |
+|---|---|
+| See logs | `docker compose logs -f api` |
+| Stop | `docker compose down` |
+| Stop and delete all saved data | `docker compose down -v` |
+| Change the design with live reload | `cd web`, `npm install`, `npm run dev`, then open http://localhost:5173 |
+| Run tests | run `npm install`, start a local PostgreSQL, set `TEST_DATABASE_URL`, then `npm test` |
+
+## How the game works
+
+- 50 worlds of 10 levels. Each world teaches 5 skills. Levels 1 to 5 add one skill each, 6 to 9 mix them, and 10 is the boss.
+- Every level opens with a lesson, which players can skip, and then asks 15 questions.
+- Questions are made new for every play, so no bank is stored. Each is run on two sets of data and dropped if a common mistake would pass. Used questions are deleted after 7 days.
+- Rank badges for beating the boss at level 50, 100, 150 and so on: Bronze, Silver, Gold, Platinum, Emerald, Ruby, Sapphire, Diamond, Master, Legend. After level 500 the mixes never end.
+- XP: 10 for a correct answer, 5 with a hint, 2 for replays and practice, 0 if the answer was shown, 100 for each battle round won.
+- Stars: 3 for up to 2 mistakes and hints, 2 for up to 6, otherwise 1. A query with an error never counts as a mistake.
+- Battles: easy is worlds 1 to 15 (2 minutes, first to 3), medium is 16 to 30 (3 minutes, first to 2), hard is 31 to 50 (5 minutes, first to 2). A wrong result costs 15 seconds. A lost connection has 30 seconds to come back.
+- If 3 players report the same kind of question, it stops appearing until an admin turns it on again.
+
+The course is in `src/questions/templates.js` and the topics and names are in `src/questions/topics.js`.
+
+## Put it on AWS
+
+Needs an EC2 server (Ubuntu) and an RDS PostgreSQL database in the same VPC, port 5432 open only to the server, ports 80 and 443 open to everyone, SSH only from your IP, and a DNS record for your domain. Give the server an IAM role that can read `/sqlbattle/*` in Parameter Store and decrypt it. In Parameter Store, add these as SecureString: `/sqlbattle/DATABASE_URL`, `/sqlbattle/JWT_SECRET`, `/sqlbattle/RUNNER_TOKEN` and `/sqlbattle/ALLOWED_ORIGINS` (use `https://localhost`, which the Android app will need). Use new secrets, not the ones from your computer. If the database password has special characters, URL-encode it.
+
+First time, on the server:
+
+```bash
+sudo apt update && sudo apt install -y docker.io docker-compose-v2 nginx certbot python3-certbot-nginx unzip
+curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/aws.zip && unzip -q /tmp/aws.zip -d /tmp && sudo /tmp/aws/install
+sudo usermod -aG docker $USER && exec sudo su - $USER
+cd ~/sql-battle-server
+curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o deploy/rds.pem
+./deploy/load-env.sh
+docker compose -f docker-compose.prod.yml up --build -d
+sudo cp deploy/nginx.conf /etc/nginx/conf.d/sql-battle.conf
+sudo sed -i 's/YOUR_DOMAIN/example.com/' /etc/nginx/conf.d/sql-battle.conf   # your real domain
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d example.com
+```
+
+Later updates: copy the files again, then run `./deploy/load-env.sh && docker compose -f docker-compose.prod.yml up --build -d`. A restart ends any battle that is being played.

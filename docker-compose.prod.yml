@@ -1,0 +1,34 @@
+# For the AWS server. The database is RDS. deploy/load-env.sh fills in .env from Parameter Store.
+name: sql-battle-server
+services:
+  runner:
+    build: .
+    command: node src/runner/server.js
+    environment: { RUNNER_HOST: 0.0.0.0, RUNNER_TOKEN: "${RUNNER_TOKEN:?Run npm run setup first}" }
+    networks: [locked]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 64
+    restart: unless-stopped
+  api:
+    build: .
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?missing}"
+      DATABASE_CA_FILE: /certs/rds.pem
+      RUNNER_URL: http://runner:4200
+      RUNNER_TOKEN: "${RUNNER_TOKEN}"
+      JWT_SECRET: "${JWT_SECRET:?missing}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:?missing}"
+      TRUST_PROXY: 1
+    volumes: ["./deploy/rds.pem:/certs/rds.pem:ro"]
+    ports: ["127.0.0.1:4100:4100"]
+    networks: [locked, web]
+    depends_on: [runner]
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+    restart: unless-stopped
+networks:
+  web: {}
+  locked: { internal: true }

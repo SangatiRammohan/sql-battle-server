@@ -1,0 +1,40 @@
+# For your own computer: npm run setup, then docker compose up --build -d
+name: sql-battle-server
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: sqlbattle, POSTGRES_DB: sqlbattle, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Run npm run setup first}" }
+    volumes: ["db:/var/lib/postgresql/data"]
+    networks: [data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U sqlbattle"], interval: 3s, retries: 20 }
+    restart: unless-stopped
+  runner:
+    build: .
+    command: node src/runner/server.js
+    environment: { RUNNER_HOST: 0.0.0.0, RUNNER_TOKEN: "${RUNNER_TOKEN:?Run npm run setup first}" }
+    networks: [locked]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 64
+    restart: unless-stopped
+  api:
+    build: .
+    environment:
+      DATABASE_URL: "postgres://sqlbattle:${POSTGRES_PASSWORD}@db:5432/sqlbattle"
+      RUNNER_URL: http://runner:4200
+      RUNNER_TOKEN: "${RUNNER_TOKEN}"
+      JWT_SECRET: "${JWT_SECRET:?Run npm run setup first}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
+    ports: ["127.0.0.1:4150:4100"]
+    networks: [data, locked, web]
+    depends_on: { db: { condition: service_healthy }, runner: { condition: service_started } }
+    restart: unless-stopped
+networks:
+  web: {}
+  data: { internal: true }
+  locked: { internal: true } # the query runner has no internet and cannot reach the database
+volumes:
+  db: {}
