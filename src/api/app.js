@@ -31,8 +31,16 @@ export async function createApp(cfg) {
     res.status(runner ? 200 : 503).json({ ok: runner, database: true, runner });
   });
   app.use('/admin', express.static(fileURLToPath(new URL('../../public', import.meta.url)), { index: 'admin.html' }));
+  // The Android app is published on GitHub. The download buttons turn on by themselves once it is there.
+  const apk = cfg.appUrl ?? 'https://github.com/SangatiRammohan/sql-battle-server/releases/latest/download/sql-battle.apk';
+  let checked = 0, found = false;
+  app.get('/api/app', async (_req, res) => {
+    if (Date.now() - checked > 10 * 60_000) { checked = Date.now(); found = await fetch(apk, { method: 'HEAD', signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false); }
+    res.json({ url: found ? apk : null });
+  });
   app.use('/api/auth', auth.router);
-  app.use('/api/admin', createAdmin({ game, auth }));
+  const live = {}; // filled in below, once battles are ready
+  app.use('/api/admin', createAdmin({ game, auth, live }));
   app.use('/api', createPlay({ game, auth }));
   // The web app, when it has been built into this server
   const web = fileURLToPath(new URL('../../web/dist', import.meta.url));
@@ -50,6 +58,7 @@ export async function createApp(cfg) {
   const server = http.createServer(app);
   const io = new Server(server, { cors: { origin: origins }, maxHttpBufferSize: 50_000 });
   const battles = attachBattles(io, { game, auth, options: cfg.battle });
+  live.battles = battles;
   const tidy = setInterval(() => cleanUp(db).catch((e) => console.error('Clean up failed:', e.message)), 6 * 3600_000);
   const close = async () => { clearInterval(tidy); battles.stop(); await gen.close(); await new Promise((r) => io.close(r)); await db.close(); };
   return { server, io, db, game, battles, close };

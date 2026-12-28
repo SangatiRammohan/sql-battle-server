@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_done BOOLEAN NOT NULL DEFAULT FALSE; -- has seen the first guide
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS blocked BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS temp_until TIMESTAMPTZ; -- set while the player has a temporary password from an admin
 CREATE UNIQUE INDEX IF NOT EXISTS users_name ON users (lower(username));
 -- Questions are made new for each play and removed after a while.
 CREATE TABLE IF NOT EXISTS questions (
@@ -56,3 +58,10 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS reports_once ON reports (question_id, user_id);
 CREATE INDEX IF NOT EXISTS reports_open ON reports (pattern) WHERE open;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS city TEXT, ADD COLUMN IF NOT EXISTS region TEXT, ADD COLUMN IF NOT EXISTS country TEXT, -- only when the player agreed
+  ADD COLUMN IF NOT EXISTS location_answer TEXT; -- 'yes' or 'no', so the game asks only once
+CREATE INDEX IF NOT EXISTS attempts_age ON attempts (created_at);
+-- What admins changed. Small: only a few lines are ever written.
+CREATE TABLE IF NOT EXISTS admin_log (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, admin TEXT NOT NULL, type TEXT NOT NULL, data JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

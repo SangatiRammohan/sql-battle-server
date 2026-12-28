@@ -1,18 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SQL battle admin</title><link rel="stylesheet" href="admin.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SQL battle admin</title><link rel="stylesheet" href="/admin/admin.css"></head>
 <body>
-<header><h1>SQL battle admin</h1><span id="stats"></span><button id="out" hidden>Log out</button></header>
-<main>
-  <form id="login" class="card narrow"><h2>Log in</h2>
-    <label>Username<input name="username" autocomplete="username" required></label>
+<main id="loginPage" class="login">
+  <form id="login" class="card"><img src="/art/wave.webp" width="120" height="120" alt=""><h1>Admin dashboard</h1>
+    <label>Username<input name="username" autocomplete="username" autocapitalize="none" required></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
-    <button class="main">Log in</button><p class="note" id="loginMsg" role="alert"></p></form>
-  <section id="app" hidden>
-    <div class="bar">
-      <label>Show<select id="show"><option value="skills">Question skills</option><option value="reports">Player reports</option></select></label>
-      <label id="worldBox">World (1 to 50)<input id="world" type="number" min="1" max="50" value="1"></label>
-      <button id="again">New samples</button>
-    </div>
-    <p id="msg" role="status"></p><div id="list"></div>
-  </section>
-</main><script src="admin.js"></script></body></html>
+    <p class="error" id="loginMsg" role="alert"></p><button class="btn main">Log in</button><a href="/">Back to the game</a></form>
+</main>
+<div id="app" hidden>
+  <nav aria-label="Admin"><div class="brand"><img src="/art/wave.webp" width="52" height="52" alt="">SQL battle<small>admin</small></div><div id="menu"></div><div class="nav-end"><a id="appLink" class="app-link"></a><a href="/">Open the game</a><button id="out">Log out</button></div></nav>
+  <main id="page" tabindex="-1"></main>
+</div>
+<div id="tip" role="status" hidden></div><dialog id="dialog"></dialog>
+<script type="module" src="/admin/admin.js"></script></body></html>

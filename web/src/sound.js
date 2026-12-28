@@ -2,7 +2,7 @@ import { load, save } from './api.js';
 let on = load('sound', true), ctx;
 export const soundOn = () => on;
 export const setSound = (v) => { on = v; save('sound', v); };
-const TUNES = { tap: [[520, 0, 0.05]], right: [[660, 0, 0.1], [880, 0.1, 0.16]], wrong: [[240, 0, 0.14], [190, 0.12, 0.18]], win: [[523, 0, 0.12], [659, 0.12, 0.12], [784, 0.24, 0.12], [1047, 0.36, 0.3]] };
+const TUNES = { start: [[392, 0, 0.1], [523, 0.14, 0.1], [784, 0.95, 0.35]], tap: [[520, 0, 0.05]], right: [[660, 0, 0.1], [880, 0.1, 0.16]], wrong: [[240, 0, 0.14], [190, 0.12, 0.18]], win: [[523, 0, 0.12], [659, 0.12, 0.12], [784, 0.24, 0.12], [1047, 0.36, 0.3]] };
 export function play(name) {
   if (!on) return;
   try {

@@ -39,6 +39,11 @@ export async function migrate(db) {
       console.log('Moved to the 500 level course. Accounts were kept.');
     }
     await c.query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
+    // Version 0.4 wrote every action of every player. That list grew too fast, so it is removed. Admin actions are kept.
+    if ((await c.query(`SELECT to_regclass('public.activity') AS t`)).rows[0].t) {
+      await c.query(`INSERT INTO admin_log (admin, type, data, created_at) SELECT u.username, substr(a.type, 7), a.data, a.created_at FROM activity a JOIN users u ON u.id = a.user_id WHERE a.type LIKE 'admin%' ORDER BY a.id`);
+      await c.query('DROP TABLE activity');
+    }
   });
 }
 
@@ -48,5 +53,6 @@ export const cleanUp = (db) => db.tx(async (c) => {
   await c.query(`DELETE FROM reports WHERE NOT open AND created_at < now() - interval '7 days'`);
   await c.query(`DELETE FROM questions q WHERE created_at < now() - interval '7 days' AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.question_id = q.id)
     AND q.id NOT IN (SELECT unnest(question_ids) FROM runs WHERE NOT done)`);
-  await c.query(`DELETE FROM attempts WHERE created_at < now() - interval '90 days'`);
+  await c.query('DELETE FROM admin_log WHERE id <= (SELECT max(id) FROM admin_log) - 1000');
+  await c.query(`DELETE FROM attempts WHERE created_at < now() - interval '31 days'`);
 });

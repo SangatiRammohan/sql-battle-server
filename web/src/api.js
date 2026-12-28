@@ -16,5 +16,5 @@ export async function api(path, body, method) {
   throw Object.assign(new Error(d.error || 'The server is not answering. Try again.'), { status: r.status });
 }
 export const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-export const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage is off */ } };
+export const save = (k, v) => { try { if (v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage is off */ } };
 export { BASE };

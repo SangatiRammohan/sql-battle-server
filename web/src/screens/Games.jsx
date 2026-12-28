@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { go } from '../router.jsx';
 import { Art, Btn, Confetti, LEVELS, Loading, Problem, Stars, TOPICS, rankArt } from '../ui.jsx';
 import { play } from '../sound.js';
+import Scene from '../Scene.jsx';
 import Play from './Play.jsx';
 import Lesson from './Lesson.jsx';
 
@@ -23,15 +24,16 @@ export function Level({ level, me, refresh }) {
   return <Play key={run.runId} start={run} title={'Level ' + level} me={me} onQuit={() => { refresh(); go('/worlds/' + Math.ceil(level / 10)); }} onDone={(o) => { play('win'); refresh(); setDone(o); }} />;
 }
 function LevelDone({ level, out, again }) {
-  return <div className="finish"><Confetti /><h1>{out.newRank ? `${out.newRank} rank!` : level % 10 === 0 ? 'Boss beaten!' : 'Level done!'}</h1>
-    {out.newRank ? <Art n={rankArt(out.newRank)} s={270} className="bob" alt={out.newRank + ' badge'} /> : <Art n={level % 10 === 0 ? 'champ' : 'cheer'} s={270} className="bob" />}
+  const boss = level % 10 === 0;
+  return <div className="finish"><h1>{out.newRank ? `${out.newRank} rank!` : boss ? 'Boss beaten!' : 'Level done!'}</h1>
+    {out.newRank ? <Scene name="badge" values={{ rank: Number(rankArt(out.newRank).slice(1)) }} fallback={<><Confetti /><Art n={rankArt(out.newRank)} s={250} className="bob" alt={out.newRank + ' badge'} /></>} /> : <Scene name="win" values={{ prize: boss, few: !boss }} fallback={<><Confetti /><Art n={boss ? 'champ' : 'cheer'} s={250} className="bob" /></>} />}
     {out.newRank && <p className="lead">You beat the level {level} boss and earned the {out.newRank} badge.</p>}
     <Stars n={out.stars} s={58} /><p className="lead">{out.stars === 3 ? 'Perfect work.' : out.stars === 2 ? 'Good work. Use fewer hints for 3 stars.' : 'You made it. Play again for more stars.'}</p>
     <div className="finish-actions"><Btn to={'/level/' + (level + 1)}>Next level</Btn><Btn kind="white" onClick={again}>Play again with new questions</Btn><Btn kind="white" to={'/worlds/' + Math.ceil(level / 10)}>Back to the map</Btn></div></div>;
 }
 export function Practice({ topic, band, me, refresh }) {
   const { run, error, begin } = useRun('/practice/start', { topic, band }), [done, setDone] = useState(false), name = TOPICS.find((t) => t[0] === topic)?.[1] ?? 'Mixed', hard = band === 'mine' ? '' : ', ' + (LEVELS.find((l) => l[0] === band)?.[1] ?? '').toLowerCase();
-  if (done) return <div className="finish"><Confetti /><h1>Practice done!</h1><Art n="cheer" s={250} className="bob" /><p className="lead">10 questions finished. Every round has new ones.</p><div className="finish-actions"><Btn onClick={() => { setDone(false); begin(); }}>10 more</Btn><Btn kind="white" to="/">Home</Btn></div></div>;
+  if (done) return <div className="finish"><h1>Practice done!</h1><Scene name="win" values={{ prize: false, few: true }} fallback={<><Confetti /><Art n="cheer" s={250} className="bob" /></>} /><p className="lead">10 questions finished. Every round has new ones.</p><div className="finish-actions"><Btn onClick={() => { setDone(false); begin(); }}>10 more</Btn><Btn kind="white" to="/">Home</Btn></div></div>;
   if (error) return <Problem error={error} retry={begin} />;
   if (!run) return <Loading text="Making new questions for you..." />;
   return <Play key={run.runId} start={run} title={name + ' practice' + hard} me={me} onQuit={() => { refresh(); go('/'); }} onDone={() => { play('win'); refresh(); setDone(true); }} />;

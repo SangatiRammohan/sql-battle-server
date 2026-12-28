@@ -46,6 +46,35 @@ The admin page is at http://localhost:4150/admin.
 - New players see a short guide to Tap and Type first. It can be opened again from Profile or during a question.
 - If 3 players report the same kind of question, it stops appearing until an admin turns it on again.
 
+## Admin dashboard
+
+Open `/admin` and log in with an admin account. It shows an overview with 30 days of numbers, players by city, players, battles, learning problems, questions and player reports.
+
+- An admin can block a player, give a temporary password for 48 hours, and download the player list. Every admin action is written to a small list on the overview. Admin accounts cannot be changed from the dashboard.
+- Queries are kept for 31 days. Other player actions are not stored one by one, so the database stays small. "Online now" means seen in the last 2 minutes.
+- Location: players are asked once and can say no. Only the name of the nearest city is saved, never the position, and only admins see it. Players can remove it in Profile. The city is found on this server with `src/api/cities.json`, made from GeoNames data (geonames.org, CC BY 4.0).
+- If an admin is locked out, run this on the server: `docker compose exec api npm run reset-password -- username`.
+
+## 3D graphics
+
+The scenes are in `web/src/three`. Nothing is loaded from image files: noise makes the clouds, hills, normal maps and roughness maps, and the generated HDR sky lights the characters. High adds glow and motion blur. Medium leaves those two out. Low uses pictures. Auto starts from what the device reports and steps down when it is slow. Players can change it in Profile.
+
+The Android download buttons show "Coming soon" until `sql-battle.apk` is in the latest GitHub release.
+
+## Backups on the server
+
+Run once: `sudo bash deploy/install-backup.sh`. It saves the database every day at 3:15 in the morning to `/var/backups/sql-battle` and keeps 14 days. To save one now: `sudo bash deploy/backup.sh`. The files are on the same server, so copy one to another place from time to time.
+
+To go back to a backup, replacing everything saved since then:
+
+```bash
+sudo docker compose stop api
+sudo gunzip -c /var/backups/sql-battle/FILE.sql.gz | sudo docker compose exec -T db psql -q -v ON_ERROR_STOP=1 -1 -U sqlbattle sqlbattle
+sudo docker compose start api
+```
+
+These scripts use the database container in `docker-compose.yml`. With RDS, use its own automatic backups.
+
 The course is in `src/questions/templates.js` and the topics and names are in `src/questions/topics.js`.
 
 ## Put it on AWS

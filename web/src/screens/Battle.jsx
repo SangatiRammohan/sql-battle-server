@@ -3,6 +3,7 @@ import { io } from 'socket.io-client';
 import { BASE, getToken, load, save } from '../api.js';
 import { go } from '../router.jsx';
 import { Art, Btn, Confetti, DataTable, Icon, Loading, Sql, TOPICS, Tables } from '../ui.jsx';
+import Scene from '../Scene.jsx';
 import { ModeSwitch, SqlInput, emptyAnswer } from '../SqlInput.jsx';
 import { play } from '../sound.js';
 
@@ -31,7 +32,19 @@ export default function Battle({ me, code: invited, refresh }) {
   if (end) return <Result {...{ end, me }} again={() => setEnd(null)} />;
   if (!room) return <>{lost}<Lobby {...{ me, ask, note }} /></>;
   if (room.state === 'waiting' || room.state === 'starting') return <>{lost}<Waiting {...{ room, me, ask, note }} /></>;
+  if (room.state === 'intro') return <Intro {...{ room, me }} />;
   return <>{lost}<Live {...{ room, me, ask, note, round }} /></>;
+}
+
+// The two sides of a battle, in 3D or as pictures. "rival" is 'rival', 'bot' or nothing yet.
+const Versus = ({ rival, title, names, big }) => <Scene name={big ? 'vs' : 'lobby'} className="versus-scene" values={{ rival }} fallback={<div className="versus"><div><Art n="you" s={180} className="bob" /></div><div className={(rival === 'bot' ? 'bot-side' : '') + (rival ? '' : ' empty-seat')}><Art n={rival === 'bot' ? 'bot' : 'rival'} s={180} className={rival ? 'bob late' : 'off'} /></div></div>}>
+  <h1>{title}</h1><span className="coin">VS</span>{names && <div className="names"><b>{names[0]}</b><b>{names[1]}</b></div>}</Scene>;
+
+// Shown for a moment before the clocks start
+function Intro({ room, me }) {
+  const rival = room.players.find((p) => p.id !== me.id), [, name, , time] = BANDS.find((b) => b[0] === room.band);
+  useEffect(() => { document.documentElement.classList.add('in-battle'); play('start'); return () => document.documentElement.classList.remove('in-battle'); }, []);
+  return <div className="intro" role="status"><Versus big rival={rival?.bot ? 'bot' : 'rival'} title="Get ready!" names={[me.username, rival?.name]} /><p>{name}, {time} a round</p></div>;
 }
 
 function Lobby({ me, ask, note }) {
@@ -40,7 +53,7 @@ function Lobby({ me, ask, note }) {
   const run = async (f) => { setBusy(true); await f(); setBusy(false); };
   const [, bandName, worlds, , , , from, xp] = BANDS.find((b) => b[0] === band) ?? BANDS[0];
   return <div className="narrow lobby">
-    <div className="versus"><div><Art n="you" s={180} className="bob" /></div><div className={solo ? 'bot-side' : ''}><Art n={solo ? 'bot' : 'rival'} s={180} className="bob late" /></div><h1>{solo ? 'Solo match' : '1v1 battle'}</h1><span>VS</span></div>
+    <Versus rival={solo ? 'bot' : 'rival'} title={solo ? 'Solo match' : '1v1 battle'} />
     <div className="switch" role="group" aria-label="Who to play">{[['friend', 'Play with a friend'], ['computer', 'Play alone']].map(([k, t]) => <button type="button" key={k} aria-pressed={who === k} onClick={() => { setWho(k); save('who', k); }}>{t}</button>)}</div>
     <p className="error" role="alert">{note}</p>
     {!solo && <form className="card join" onSubmit={(e) => { e.preventDefault(); run(() => ask('room:join', { code })); }}><label>Have a room code?<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} maxLength={4} placeholder="K7QX" autoComplete="off" autoCapitalize="characters" /></label><Btn kind="gold" type="submit" disabled={code.length !== 4 || busy}>Join</Btn></form>}
@@ -59,7 +72,7 @@ function Waiting({ room, me, ask, note }) {
   const link = `${location.origin}/battle?code=${room.code}`;
   const share = async () => { try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'SQL battle', text: `Battle me in SQL! Room code: ${room.code}`, url: link }); else { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2500); } } catch { /* the player closed the share box */ } };
   return <div className="narrow lobby">
-    <div className="versus"><div><Art n="you" s={180} className="bob" /><b>{mine?.name}</b></div><div className={full ? '' : 'empty-seat'}><Art n="rival" s={180} className={full ? 'bob late' : 'off'} /><b>{rival?.name ?? 'Waiting...'}</b></div><h1>1v1 battle</h1><span>VS</span></div>
+    <Versus rival={full ? 'rival' : undefined} title="1v1 battle" names={[mine?.name, rival?.name ?? 'Waiting...']} />
     <div className="card code"><div>Room code<strong>{room.code}</strong></div><Btn kind="gold" onClick={share}><Icon n="share" s={20} />{copied ? 'Link copied' : 'Invite'}</Btn></div>
     <p className="lead">{name}, {time} a round, {wins.toLowerCase()}, {room.mode === 'tap' ? 'tap' : 'typing'}</p><p className="error" role="alert">{note}</p>
     {host ? <Btn className="big" disabled={!full || room.state !== 'waiting' || !room.players.every((p) => p.online)} onClick={() => ask('battle:start')}>{full ? 'Start battle' : 'Waiting for a friend'}</Btn> : <p className="lead" role="status">Waiting for {room.players[0].name} to start.</p>}
@@ -91,7 +104,7 @@ function Live({ room, me, ask, note, round }) {
 
 function Result({ end, me, again }) {
   const mine = end.players.find((p) => p.id === me.id), rival = end.players.find((p) => p.id !== me.id), won = end.winner === me.id, draw = end.winner === null, learn = end.rounds.filter((r) => r.winner !== me.id).slice(0, 3);
-  return <div className="finish">{won && <Confetti />}<h1>{won ? 'You won!' : draw ? 'It is a draw' : `${callIt(rival)} won`}</h1><Art n={won ? 'champ' : 'wave'} s={280} className="bob" />{end.reason === 'left' && <p className="lead">{won ? `${rival.name} left the battle.` : end.solo ? 'You left the match.' : 'You left the battle.'}</p>}
+  return <div className="finish"><h1>{won ? 'You won!' : draw ? 'It is a draw' : `${callIt(rival)} won`}</h1><Scene key={won ? 'win' : 'lose'} name={won ? 'win' : 'lose'} values={won ? {} : { draw, rival: rival.bot ? 'bot' : 'rival' }} fallback={<>{won && <Confetti />}<Art n={won ? 'champ' : 'wave'} s={250} className="bob" /></>} />{end.reason === 'left' && <p className="lead">{won ? `${rival.name} left the battle.` : end.solo ? 'You left the match.' : 'You left the battle.'}</p>}
     <div className="two"><div className="card stat"><Art n="trophy" s={48} /><b>{mine.score} : {rival.score}</b></div><div className="card stat"><Art n="bolt" s={48} /><b>+{mine.xp} XP</b></div></div>
     {end.rounds.length > 0 && <DataTable columns={['Round', 'Winner', 'Time']} rows={end.rounds.map((r) => [`${r.number}. ${r.skill}`, r.winner === null ? 'Nobody' : r.winner === me.id ? 'You' : rival.name, r.seconds === null ? '-' : clock(r.seconds * 1000)])} className="plain" />}
     {learn.length > 0 && <section className="learn"><h2>Learn from the rounds you missed</h2>{learn.map((r) => <div className="card" key={r.number}><p>{r.prompt}</p><Sql>{r.answer}</Sql><p className="small">{r.hint}</p></div>)}</section>}

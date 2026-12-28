@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { fail, publicQuestion, readAnswer } from './game.js';
+import { nearestCity } from './places.js';
 import { BANDS } from './battle.js';
 import { TOPIC_NAMES } from '../questions/topics.js';
 import { WORLDS } from '../questions/templates.js';
@@ -13,6 +14,8 @@ const int = (v, name) => { const n = Number(v); if (!Number.isInteger(n) || n < 
 export function createPlay({ game, auth }) {
   const { db } = game, r = Router();
   r.use(auth.requireUser);
+  r.use((req, _res, next) => { if (req.user.temp_until && req.path !== '/me') throw fail(403, 'Choose a new password first.'); next(); });
+  r.get('/ping', (_req, res) => res.json({ ok: true })); // the app sends this each minute, so admins can see who is online
   const perUser = (n) => rateLimit({ windowMs: 60_000, limit: n, keyGenerator: (req) => 'u' + req.user.id, standardHeaders: true, legacyHeaders: false, message: { error: 'Slow down a little.' } });
   const canPlay = (req, level) => { if (level > req.user.unlocked_level) throw fail(403, 'Finish the level before this one first.'); };
 
@@ -28,8 +31,17 @@ export function createPlay({ game, auth }) {
          to_char(now() AT TIME ZONE $2, 'YYYY-MM-DD') AS today,
          ARRAY(SELECT DISTINCT to_char(created_at AT TIME ZONE $2, 'YYYY-MM-DD') FROM xp_events WHERE user_id = $1 AND created_at > now() - interval '8 days' ORDER BY 1) AS active_days`, [u.id, game.timezone, bosses]);
     const badges = [['first_win', s.wins >= 1], ['quick_solver', s.quick], ['no_mistakes', s.clean], ['champion', s.wins >= 10], ['sharp_aim', s.perfect >= 10]].map(([id, earned]) => ({ id, earned }));
-    res.json({ id: u.id, username: u.username, guideDone: u.guide_done, isAdmin: u.is_admin, xp: u.xp, streak: s.streak, today: s.today, activeDays: s.active_days, level: u.unlocked_level, world: worldOf(u.unlocked_level), worldTitle: worldTitle(worldOf(u.unlocked_level)), courseLevels: COURSE_LEVELS, levelsDone: s.levels_done, stars: Number(s.stars), wins: s.wins, badges, ranks: RANKS.map((name, i) => ({ name, level: bosses[i], earned: s.bosses.includes(bosses[i]) })) });
+    res.json({ id: u.id, username: u.username, guideDone: u.guide_done, newPassword: !!u.temp_until, city: u.city, locationAnswer: u.location_answer, isAdmin: u.is_admin, xp: u.xp, streak: s.streak, today: s.today, activeDays: s.active_days, level: u.unlocked_level, world: worldOf(u.unlocked_level), worldTitle: worldTitle(worldOf(u.unlocked_level)), courseLevels: COURSE_LEVELS, levelsDone: s.levels_done, stars: Number(s.stars), wins: s.wins, badges, ranks: RANKS.map((name, i) => ({ name, level: bosses[i], earned: s.bosses.includes(bosses[i]) })) });
   });
+
+  // The player agreed to share the city. Only its name is saved, never the position.
+  r.post('/location', perUser(10), async (req, res) => {
+    const place = nearestCity(req.body?.lat, req.body?.lon);
+    if (!place) throw fail(400, 'We could not find a city near you.');
+    await db.q(`UPDATE users SET city = $2, region = $3, country = $4, location_answer = 'yes' WHERE id = $1`, [req.user.id, place.city, place.region, place.country]);
+    res.json({ city: place.city });
+  });
+  r.delete('/location', async (req, res) => { await db.q(`UPDATE users SET city = NULL, region = NULL, country = NULL, location_answer = 'no' WHERE id = $1`, [req.user.id]); res.json({ ok: true }); });
 
   r.post('/guide-done', async (req, res) => { await db.q('UPDATE users SET guide_done = TRUE WHERE id = $1', [req.user.id]); res.json({ ok: true }); });
 
@@ -151,7 +163,7 @@ export function createPlay({ game, auth }) {
     const rows = await db.q(
       `SELECT u.id, u.username, coalesce(sum(x.amount), 0)::int AS xp FROM users u
        LEFT JOIN xp_events x ON x.user_id = u.id AND x.created_at >= date_trunc('week', now() AT TIME ZONE $2) AT TIME ZONE $2
-       WHERE NOT $3 OR u.id = $1 OR EXISTS (SELECT 1 FROM matches m WHERE (m.player1 = $1 AND m.player2 = u.id) OR (m.player2 = $1 AND m.player1 = u.id))
+       WHERE NOT u.blocked AND (NOT $3 OR u.id = $1 OR EXISTS (SELECT 1 FROM matches m WHERE (m.player1 = $1 AND m.player2 = u.id) OR (m.player2 = $1 AND m.player1 = u.id)))
        GROUP BY u.id ORDER BY xp DESC, u.id LIMIT 50`, [req.user.id, game.timezone, friends]);
     res.json(rows.map((x, i) => ({ place: i + 1, username: x.username, xp: x.xp, you: x.id === req.user.id })));
   });

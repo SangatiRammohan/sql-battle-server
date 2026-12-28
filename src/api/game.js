@@ -39,7 +39,7 @@ export function createGame({ db, gen, runnerUrl, runnerToken, timezone = 'Asia/K
     return { status: 'wrong', result, note: okSeen ? 'It works on this data but not on other data. Avoid fixed values.' : undefined };
   }
 
-  const log = (userId, q, place, sql, status) => db.q('INSERT INTO attempts (user_id, question_id, pattern, place, sql, result) VALUES ($1,$2,$3,$4,$5,$6)', [userId, q.id, q.pattern, place, sql, status]);
+  const log = (userId, q, place, sql, status) => db.q('INSERT INTO attempts (user_id, question_id, pattern, place, sql, result) VALUES ($1,$2,$3,$4,$5,$6)', [userId, q.id, q.pattern, place, sql.slice(0, 1000), status]);
 
   async function addXp(c, userId, amount, reason) {
     await c.query('INSERT INTO xp_events (user_id, amount, reason) VALUES ($1,$2,$3)', [userId, amount, reason]);

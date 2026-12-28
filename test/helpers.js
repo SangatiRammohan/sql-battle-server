@@ -11,7 +11,7 @@ export async function start(opts = {}) {
   const token = 'test-runner-token-123456', runner = createRunner({ token, size: 2, timeoutMs: 1000 });
   await new Promise((r) => runner.listen(0, '127.0.0.1', r));
   const u = new URL(ADMIN); u.pathname = '/' + name;
-  const app = await createApp({ databaseUrl: u.href, jwtSecret: 'x'.repeat(40), runnerToken: token, runnerUrl: `http://127.0.0.1:${runner.address().port}`, battle: { breakMs: 60, graceMs: 400, ...opts.battle } });
+  const app = await createApp({ databaseUrl: u.href, jwtSecret: 'x'.repeat(40), runnerToken: token, runnerUrl: `http://127.0.0.1:${runner.address().port}`, appUrl: 'http://127.0.0.1:9/none.apk', battle: { introMs: 0, breakMs: 60, graceMs: 400, ...opts.battle } });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const api = async (path, { token: t, body, method } = {}) => {

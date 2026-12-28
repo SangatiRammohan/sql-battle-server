@@ -17,10 +17,10 @@ export function planBot({ seconds, bot }, rnd = Math.random) {
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export function attachBattles(io, { game, auth, options = {} }) {
-  const cfg = { planBot, penaltyMs: 15_000, breakMs: 6000, graceMs: 30_000, idleMs: 15 * 60_000, speed: 1, ...options };
+  const cfg = { planBot, penaltyMs: 15_000, introMs: 3000, breakMs: 6000, graceMs: 30_000, idleMs: 15 * 60_000, speed: 1, ...options };
   const { db } = game, rooms = new Map(), roomOf = new Map(); // roomOf: user id -> room
 
-  io.use(async (socket, next) => { try { socket.data.user = await auth.userFromToken(socket.handshake.auth?.token); next(); } catch { next(new Error('Please log in.')); } });
+  io.use(async (socket, next) => { try { const u = await auth.userFromToken(socket.handshake.auth?.token); if (u.temp_until) throw new Error(); auth.seen(u); socket.data.user = u; next(); } catch { next(new Error('Please log in.')); } });
 
   class Room {
     constructor(host, band, mode, solo = null) { // solo: { topic }
@@ -48,6 +48,13 @@ export function attachBattles(io, { game, auth, options = {} }) {
     update() { this.send('room', this.state_()); }
 
     async prepare() { const [id] = await game.pickQuestions(this.rules.from, this.rules.to, 1, this.solo?.topic); return db.one('SELECT * FROM questions WHERE id = $1', [id]); }
+    // Both players see the VS scene before the clocks start. The first question is made at the same time.
+    async begin() {
+      this.state = 'intro'; this.ready = this.prepare(); this.ready.catch(() => {});
+      this.update();
+      await new Promise((r) => { this.pause = setTimeout(r, cfg.introMs); this.skip = r; });
+      await this.nextRound();
+    }
     async nextRound() {
       if (this.state === 'over') return;
       this.touch();
@@ -137,7 +144,7 @@ export function attachBattles(io, { game, auth, options = {} }) {
       this.send('match:end', { reason, solo: !!this.solo, band: this.band, winner: winner?.id ?? null, players: this.players.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, score: p.score, xp: gained.get(p.id) ?? 0 })), rounds: this.rounds });
       this.remove();
     }
-    clear() { clearTimeout(this.idle); clearTimeout(this.pause); for (const p of this.players) { clearTimeout(p.timer); clearTimeout(p.away); p.jobs?.forEach(clearTimeout); } }
+    clear() { this.skip?.(); clearTimeout(this.idle); clearTimeout(this.pause); for (const p of this.players) { clearTimeout(p.timer); clearTimeout(p.away); p.jobs?.forEach(clearTimeout); } }
     remove() { rooms.delete(this.code); for (const p of this.players) if (roomOf.get(p.id) === this) roomOf.delete(p.id); }
     close(message) { if (this.state === 'over') return; this.state = 'over'; this.clear(); this.send('room:closed', { message }); this.remove(); }
     leave(p) {
@@ -175,7 +182,7 @@ export function attachBattles(io, { game, auth, options = {} }) {
       if (roomOf.has(user.id)) throw fail(409, 'You are already in a room.');
       const room = new Room(user, band, mode, { topic: topic === 'mix' ? undefined : topic });
       room.state = 'starting';
-      try { await room.nextRound(); } catch (e) { room.close('The match could not start. Try again.'); throw e; }
+      try { await room.begin(); } catch (e) { room.close('The match could not start. Try again.'); throw e; }
       return {};
     });
     on('room:join', ({ code }) => {
@@ -191,7 +198,7 @@ export function attachBattles(io, { game, auth, options = {} }) {
       if (room.players[0].id !== user.id) throw fail(403, 'Only the host can start.');
       if (room.state !== 'waiting' || room.players.length !== 2 || !room.players.every((p) => p.online)) throw fail(409, 'Wait for the other player.');
       room.state = 'starting';
-      try { await room.nextRound(); } catch (e) { if (room.state === 'starting') room.state = 'waiting'; throw e; }
+      try { await room.begin(); } catch (e) { if (room.state === 'intro') { room.state = 'waiting'; room.update(); } throw e; }
       return {};
     });
     on('battle:answer', (body) => { const room = mine(); return room.answer(room.player(user.id), body); });
@@ -207,5 +214,6 @@ export function attachBattles(io, { game, auth, options = {} }) {
       room.update();
     });
   });
-  return { rooms, stop: () => { for (const r of [...rooms.values()]) r.close('The server is restarting. Please start a new battle.'); } };
+  const live = () => [...rooms.values()].filter((r) => r.players.length).map((r) => ({ code: r.code, band: r.band, mode: r.mode, solo: !!r.solo, state: r.state, round: r.round, players: r.players.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, score: p.score, online: p.online })) }));
+  return { rooms, live, kick: (id) => io.in('u' + id).disconnectSockets(true), stop: () => { for (const r of [...rooms.values()]) r.close('The server is restarting. Please start a new battle.'); } };
 }

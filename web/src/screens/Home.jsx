@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api, load, save } from '../api.js';
 import { Link, go } from '../router.jsx';
-import { Art, Btn, Icon, LEVELS, Streak, TOPICS, num, rankArt, useLoad } from '../ui.jsx';
+import Scene from '../Scene.jsx';
+import { Art, Btn, Icon, LEVELS, Streak, TOPICS, num, rankArt, shareCity, useLoad } from '../ui.jsx';
 
 export const Leaders = ({ scope = 'friends', count = 5 }) => {
   const { data, error } = useLoad(() => api('/leaderboard?scope=' + scope), [scope]);
@@ -10,14 +11,22 @@ export const Leaders = ({ scope = 'friends', count = 5 }) => {
 };
 export const nextRank = (me) => me.ranks.find((r) => !r.earned);
 
-export default function Home({ me }) {
+function CityCard({ refresh }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const act = async (f) => { setBusy(true); setError(''); try { await f(); await refresh(); } catch (e) { setError(e.message); } setBusy(false); };
+  return <section className="card city"><Icon n="pin" s={34} /><div><h2>Share your city?</h2><p>It shows the game admin where players are from. We save only the city name, never your exact position. Other players cannot see it.</p><p className="error" role="alert">{error}</p>
+    <div className="row"><Btn className="small-btn" disabled={busy} onClick={() => act(shareCity)}>{busy ? 'Finding your city...' : 'Share my city'}</Btn><Btn kind="white small-btn" disabled={busy} onClick={() => act(() => api('/location', undefined, 'DELETE'))}>No thanks</Btn></div></div></section>;
+}
+
+export default function Home({ me, refresh }) {
   const rank = nextRank(me), best = me.ranks.findLast((r) => r.earned), [band, setBand] = useState(load('practice', 'mine'));
   return <div className="home">
     <div className="home-main">
-      <section className="hello"><div><h1>Hi, {me.username}!</h1><p>{me.levelsDone ? 'Ready for your next query?' : 'Let us write your first query.'}</p></div><Art n="wave" s={158} className="bob" alt="A blue database character waving" /></section>
+      <section className="hello"><Scene name="home" fallback={<Art n="wave" s={158} className="bob" />}><h1>Hi, {me.username}!</h1><p>{me.levelsDone ? 'Ready for your next query?' : 'Let us write your first query.'}</p></Scene></section>
       <div className="phone-only"><Streak me={me} /></div>
       <Link to={'/level/' + me.level} className="continue"><span className="node now">{me.level}</span><span><b>{me.levelsDone ? 'Continue' : 'Start'}: {me.worldTitle}</b>World {me.world}, level {me.level}</span><Icon n="go" s={26} /></Link>
       <Link to="/battle" className="banner"><span><b>Battle</b>Race a friend or the computer.</span><span className="banner-art"><Art n="you" s={150} /><Art n="rival" s={150} /></span></Link>
+      {!me.locationAnswer && <CityCard refresh={refresh} />}
       <section><h2>Practice a topic</h2><div className="switch four" role="group" aria-label="Practice difficulty">{LEVELS.map(([k, t]) => <button type="button" key={k} aria-pressed={band === k} onClick={() => { setBand(k); save('practice', k); }}>{t}</button>)}</div><div className="topics">{TOPICS.map(([id, name, c]) => <button type="button" key={id} className={'topic ' + c} onClick={() => go(`/practice/${id}?band=${band}`)}><Art n={id} s={84} />{name}</button>)}<button type="button" className="topic navy" onClick={() => go('/practice/mix?band=' + band)}><Art n="star" s={76} />Mix all</button></div></section>
     </div>
     <aside className="rail">
