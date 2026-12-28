@@ -5,6 +5,7 @@ import { go } from '../router.jsx';
 import { Art, Btn, Confetti, DataTable, Icon, Loading, Sql, TOPICS, Tables } from '../ui.jsx';
 import Scene from '../Scene.jsx';
 import { ModeSwitch, SqlInput, emptyAnswer } from '../SqlInput.jsx';
+import { share } from '../native.js';
 import { play } from '../sound.js';
 
 const BANDS = [['easy', 'Easy', 'Worlds 1 to 15', '2 min', 'First to 3', 'green', 1, 5], ['medium', 'Medium', 'Worlds 16 to 30', '3 min', 'First to 2', 'yellow', 16, 10], ['hard', 'Hard', 'Worlds 31 to 50', '5 min', 'First to 2', 'red', 31, 15]];
@@ -69,11 +70,11 @@ function Lobby({ me, ask, note }) {
 
 function Waiting({ room, me, ask, note }) {
   const [copied, setCopied] = useState(false), full = room.players.length === 2, mine = room.players.find((p) => p.id === me.id), rival = room.players.find((p) => p.id !== me.id), host = room.host === me.id, [, name, , time, wins] = BANDS.find((b) => b[0] === room.band);
-  const link = `${location.origin}/battle?code=${room.code}`;
-  const share = async () => { try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'SQL battle', text: `Battle me in SQL! Room code: ${room.code}`, url: link }); else { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2500); } } catch { /* the player closed the share box */ } };
+  const link = `${BASE || location.origin}/battle?code=${room.code}`;
+  const invite = async () => { try { if (!(await share(`Battle me in SQL! Room code: ${room.code}`, link))) { setCopied(true); setTimeout(() => setCopied(false), 2500); } } catch { /* the player closed the share box */ } };
   return <div className="narrow lobby">
     <Versus rival={full ? 'rival' : undefined} title="1v1 battle" names={[mine?.name, rival?.name ?? 'Waiting...']} />
-    <div className="card code"><div>Room code<strong>{room.code}</strong></div><Btn kind="gold" onClick={share}><Icon n="share" s={20} />{copied ? 'Link copied' : 'Invite'}</Btn></div>
+    <div className="card code"><div>Room code<strong>{room.code}</strong></div><Btn kind="gold" onClick={invite}><Icon n="share" s={20} />{copied ? 'Link copied' : 'Invite'}</Btn></div>
     <p className="lead">{name}, {time} a round, {wins.toLowerCase()}, {room.mode === 'tap' ? 'tap' : 'typing'}</p><p className="error" role="alert">{note}</p>
     {host ? <Btn className="big" disabled={!full || room.state !== 'waiting' || !room.players.every((p) => p.online)} onClick={() => ask('battle:start')}>{full ? 'Start battle' : 'Waiting for a friend'}</Btn> : <p className="lead" role="status">Waiting for {room.players[0].name} to start.</p>}
     <Btn kind="white" onClick={() => ask('room:leave')}>Leave room</Btn>
@@ -84,6 +85,7 @@ function Live({ room, me, ask, note, round }) {
   const [now, tick] = useState(Date.now()), [value, setValue] = useState(emptyAnswer), [out, setOut] = useState(null), [busy, setBusy] = useState(false), [leave, setLeave] = useState(false);
   useEffect(() => { const t = setInterval(() => tick(Date.now()), 250); return () => clearInterval(t); }, []);
   useEffect(() => { document.documentElement.classList.add('in-battle'); return () => document.documentElement.classList.remove('in-battle'); }, []);
+  useEffect(() => { const f = () => { setLeave(true); setTimeout(() => document.querySelector('.live .links')?.scrollIntoView({ block: 'center' }), 50); }; window.addEventListener('app-back', f); return () => window.removeEventListener('app-back', f); }, []);
   useEffect(() => { setValue(emptyAnswer); setOut(null); window.scrollTo(0, 0); }, [room.round]);
   const mine = room.players.find((p) => p.id === me.id), rival = room.players.find((p) => p.id !== me.id), playing = room.state === 'playing' && !round, q = room.question;
   const left = (p) => (playing ? Math.max(0, p.msLeft - (now - room.at)) : p.msLeft);

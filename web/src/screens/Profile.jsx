@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, load, save, setToken } from '../api.js';
+import { BASE, api, load, save, setToken } from '../api.js';
 import { GRAPHICS } from '../Scene.jsx';
 import { AppLink, Art, Btn, Dialog, Icon, Streak, num, rankArt, shareCity, useLoad } from '../ui.jsx';
 import { Link } from '../router.jsx';
@@ -21,7 +21,7 @@ export default function Profile({ me, refresh, logout }) {
     <section><h2>Graphics</h2><div className="switch four" role="group" aria-label="Graphics">{GRAPHICS.map(([k, t]) => <button type="button" key={k} aria-pressed={gfx === k} onClick={() => { setGfx(k); save('gfx', k); save('gfxAuto', undefined); }}>{t}</button>)}</div><p className="small">Auto picks what your device can run. Low uses pictures and saves battery.</p></section>
     <section><h2>My city</h2><div className="card city-line"><Icon n="pin" s={26} /><b>{me.city ?? 'Not shared'}</b><Btn kind="white small-btn" disabled={busy} onClick={() => city(me.city ? () => api('/location', undefined, 'DELETE') : shareCity)}>{busy ? 'Please wait...' : me.city ? 'Remove' : 'Share my city'}</Btn></div><p className="error" role="alert">{note}</p><p className="small">Only the game admin can see it.</p></section>
     <AppLink className="phone-only" />
-    <section><h2>Settings</h2><div className="settings"><Btn kind="white" to="/guide"><Icon n="help" />How to answer</Btn><Btn kind="white" aria-pressed={snd} onClick={() => { setSound(!snd); setSnd(!snd); }}><Icon n={snd ? 'sound' : 'mute'} />Sound is {snd ? 'on' : 'off'}</Btn>{me.isAdmin && <a className="btn white" href="/admin">Admin page</a>}<Btn kind="white" onClick={logout}>Log out</Btn><Btn kind="white danger" onClick={() => setDel(true)}>Delete account</Btn></div></section>
+    <section><h2>Settings</h2><div className="settings"><Btn kind="white" to="/guide"><Icon n="help" />How to answer</Btn><Btn kind="white" aria-pressed={snd} onClick={() => { setSound(!snd); setSnd(!snd); }}><Icon n={snd ? 'sound' : 'mute'} />Sound is {snd ? 'on' : 'off'}</Btn>{me.isAdmin && <a className="btn white" href={BASE + '/admin'}>Admin page</a>}<Btn kind="white" onClick={logout}>Log out</Btn><Btn kind="white danger" onClick={() => setDel(true)}>Delete account</Btn></div></section>
     {del && <Dialog title="Delete your account?" onClose={() => setDel(false)}><form onSubmit={async (e) => { e.preventDefault(); try { await api('/auth/account', Object.fromEntries(new FormData(e.currentTarget)), 'DELETE'); setToken(null); logout(); } catch (x) { setError(x.message); } }}><p>Your levels, XP and badges will be deleted. This cannot be undone.</p><label>Password<input type="password" name="password" autoComplete="current-password" required /></label><p className="error" role="alert">{error}</p><div className="row"><Btn kind="white" onClick={() => setDel(false)}>Keep it</Btn><Btn kind="red" type="submit">Delete forever</Btn></div></form></Dialog>}
   </div>;
 }

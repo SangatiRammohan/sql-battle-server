@@ -59,7 +59,14 @@ Open `/admin` and log in with an admin account. It shows an overview with 30 day
 
 The scenes are in `web/src/three`. Nothing is loaded from image files: noise makes the clouds, hills, normal maps and roughness maps, and the generated HDR sky lights the characters. High adds glow and motion blur. Medium leaves those two out. Low uses pictures. Auto starts from what the device reports and steps down when it is slow. Players can change it in Profile.
 
-The Android download buttons show "Coming soon" until `sql-battle.apk` is in the latest GitHub release.
+## Android app
+
+The app uses the same code as the website and lives in `web/android` (Capacitor 8). GitHub builds and signs it, so no Android tools are needed on your computer.
+
+1. Once: make a signing key and add two repository secrets, `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. The key must have the alias `sqlbattle`. Keep the key file and its password safe and private. Without them you can never update an installed app.
+2. For each new version: push your code, then open Actions, Android app, Run workflow. The APK is published in Releases, and the download buttons in the game turn on by themselves within 10 minutes.
+
+The app talks to the address given in the workflow. If the game moves to another domain, build a new version with the new address while the old one still works. The server must have `https://localhost` in `ALLOWED_ORIGINS`, because that is the address the app uses inside the phone.
 
 ## Backups on the server
 

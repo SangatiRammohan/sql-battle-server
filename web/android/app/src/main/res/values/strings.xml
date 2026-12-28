@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SQL battle</string>
+    <string name="title_activity_main">SQL battle</string>
+    <string name="package_name">com.sangatirammohan.sqlbattle</string>
+    <string name="custom_url_scheme">com.sangatirammohan.sqlbattle</string>
+</resources>

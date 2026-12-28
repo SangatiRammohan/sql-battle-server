@@ -1,0 +1,58 @@
+# Builds the signed Android app and publishes it as a release.
+# Start it from GitHub: Actions, Android app, Run workflow.
+name: Android app
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: Address of the game server
+        default: https://sqlbattle.duckdns.org
+        required: true
+permissions:
+  contents: write
+concurrency: android
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check the signing key
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$PASS" ]; then echo "::error::Add the secrets ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD first. See README, Android app."; exit 1; fi
+          printf '%s' "$KEY" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.keystore" || { echo "::error::ANDROID_KEYSTORE_BASE64 was not copied fully. Paste it again."; exit 1; }
+          keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env PASS -alias sqlbattle > /dev/null || { echo "::error::The key and the password do not match, or the key has another name than sqlbattle."; exit 1; }
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - name: Build the web part
+        working-directory: web
+        env:
+          VITE_API_URL: ${{ inputs.server }}
+        run: |
+          case "$VITE_API_URL" in https://*[!/]) ;; *) echo "::error::The server address must start with https:// and have no / at the end."; exit 1;; esac
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Build the APK
+        working-directory: web/android
+        env:
+          APP_BUILD: ${{ github.run_number }}
+          APP_VERSION: 1.0.${{ github.run_number }}
+          KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          bash ./gradlew assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/sql-battle.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$GITHUB_WORKSPACE/sql-battle.apk"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "app-1.0.${{ github.run_number }}" sql-battle.apk --latest --target "$GITHUB_SHA" --title "SQL battle 1.0.${{ github.run_number }}" --notes "Android app. Open this page on your phone and download sql-battle.apk."
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"

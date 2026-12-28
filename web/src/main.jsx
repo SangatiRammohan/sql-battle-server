@@ -2,6 +2,7 @@ import '@fontsource/baloo-2/latin-500.css'; import '@fontsource/baloo-2/latin-70
 import '@fontsource/jetbrains-mono/latin-500.css'; import '@fontsource/jetbrains-mono/latin-700.css';
 import './styles.css';
 import { Component, useCallback, useEffect, useState } from 'react';
+import { startNative } from './native.js';
 import { backdrop } from './backdrop.js';
 import { createRoot } from 'react-dom/client';
 import { api, getToken, listeners, setToken } from './api.js';
@@ -43,4 +44,5 @@ function App() {
 }
 class Guard extends Component { state = { bad: false }; static getDerivedStateFromError() { return { bad: true }; } render() { return this.state.bad ? <Problem error="Something broke on this page." retry={() => location.assign('/')} /> : this.props.children; } }
 backdrop();
+startNative().catch(() => {});
 createRoot(document.getElementById('root')).render(<Guard><App /></Guard>);

@@ -1,2 +1,7 @@
 *.sh text eol=lf
 Dockerfile text eol=lf
+gradlew text eol=lf
+*.jar binary
+*.png binary
+*.webp binary
+*.woff2 binary

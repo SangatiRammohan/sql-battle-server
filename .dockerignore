@@ -1,7 +1,11 @@
 node_modules
 web/node_modules
 web/dist
+web/android
+.github
 .env
 *.log
 .git
 test
+keys
+*.keystore

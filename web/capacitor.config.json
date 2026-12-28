@@ -1,0 +1,23 @@
+{
+  "appId": "com.sangatirammohan.sqlbattle",
+  "appName": "SQL battle",
+  "webDir": "dist",
+  "backgroundColor": "#fdf1e4",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 4000,
+      "launchAutoHide": true,
+      "backgroundColor": "#fdf1e4",
+      "showSpinner": false
+    },
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "LIGHT",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

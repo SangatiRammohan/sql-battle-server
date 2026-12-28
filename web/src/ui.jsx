@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { native } from './native.js';
 import { Link } from './router.jsx';
 
 const P = {
@@ -68,7 +69,7 @@ let app;
 export function AppLink({ className = '' }) {
   const [url, set] = useState(null);
   useEffect(() => { (app ??= api('/app').catch(() => ({}))).then((a) => set(a.url ?? null)); }, []);
-  if (window.Capacitor) return null; // already inside the app
+  if (native) return null; // already inside the app
   return url ? <a href={url} className={'app-link ' + className} download><Icon n="phone" s={26} /><span><b>Download app</b>For Android</span></a> : <span className={'app-link soon ' + className}><Icon n="phone" s={26} /><span><b>Android app</b>Coming soon</span></span>;
 }
 // Asks the browser for the position, and saves only the name of the city
