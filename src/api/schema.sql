@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
   streak INT NOT NULL DEFAULT 0, last_active DATE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE users ADD COLUMN IF NOT EXISTS guide_done BOOLEAN NOT NULL DEFAULT FALSE; -- has seen the first guide
 CREATE UNIQUE INDEX IF NOT EXISTS users_name ON users (lower(username));
 -- Questions are made new for each play and removed after a while.
 CREATE TABLE IF NOT EXISTS questions (
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS matches (
   score1 INT NOT NULL, score2 INT NOT NULL, winner BIGINT REFERENCES users(id) ON DELETE SET NULL,
   reason TEXT NOT NULL, rounds JSONB NOT NULL, finished_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS solo BOOLEAN NOT NULL DEFAULT FALSE; -- against the computer, player2 is empty
 CREATE INDEX IF NOT EXISTS matches_p1 ON matches (player1); CREATE INDEX IF NOT EXISTS matches_p2 ON matches (player2);
 CREATE TABLE IF NOT EXISTS attempts (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

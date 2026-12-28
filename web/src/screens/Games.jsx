@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { go } from '../router.jsx';
-import { Art, Btn, Confetti, Loading, Problem, Stars, TOPICS, rankArt } from '../ui.jsx';
+import { Art, Btn, Confetti, LEVELS, Loading, Problem, Stars, TOPICS, rankArt } from '../ui.jsx';
 import { play } from '../sound.js';
 import Play from './Play.jsx';
 import Lesson from './Lesson.jsx';
@@ -29,12 +29,12 @@ function LevelDone({ level, out, again }) {
     <Stars n={out.stars} s={58} /><p className="lead">{out.stars === 3 ? 'Perfect work.' : out.stars === 2 ? 'Good work. Use fewer hints for 3 stars.' : 'You made it. Play again for more stars.'}</p>
     <div className="finish-actions"><Btn to={'/level/' + (level + 1)}>Next level</Btn><Btn kind="white" onClick={again}>Play again with new questions</Btn><Btn kind="white" to={'/worlds/' + Math.ceil(level / 10)}>Back to the map</Btn></div></div>;
 }
-export function Practice({ topic, me, refresh }) {
-  const { run, error, begin } = useRun('/practice/start', { topic }), [done, setDone] = useState(false), name = TOPICS.find((t) => t[0] === topic)?.[1] ?? 'Mixed';
+export function Practice({ topic, band, me, refresh }) {
+  const { run, error, begin } = useRun('/practice/start', { topic, band }), [done, setDone] = useState(false), name = TOPICS.find((t) => t[0] === topic)?.[1] ?? 'Mixed', hard = band === 'mine' ? '' : ', ' + (LEVELS.find((l) => l[0] === band)?.[1] ?? '').toLowerCase();
   if (done) return <div className="finish"><Confetti /><h1>Practice done!</h1><Art n="cheer" s={250} className="bob" /><p className="lead">10 questions finished. Every round has new ones.</p><div className="finish-actions"><Btn onClick={() => { setDone(false); begin(); }}>10 more</Btn><Btn kind="white" to="/">Home</Btn></div></div>;
   if (error) return <Problem error={error} retry={begin} />;
   if (!run) return <Loading text="Making new questions for you..." />;
-  return <Play key={run.runId} start={run} title={name + ' practice'} me={me} onQuit={() => { refresh(); go('/'); }} onDone={() => { play('win'); refresh(); setDone(true); }} />;
+  return <Play key={run.runId} start={run} title={name + ' practice' + hard} me={me} onQuit={() => { refresh(); go('/'); }} onDone={() => { play('win'); refresh(); setDone(true); }} />;
 }
 export function SkipTest({ me, refresh }) {
   const [started, setStarted] = useState(false), { run, error, begin } = useRun('/skip-test/start', {}, started), [done, setDone] = useState(null);

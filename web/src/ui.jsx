@@ -7,6 +7,7 @@ const P = {
   x: <path d="M6 6l12 12M18 6L6 18" />, back: <path d="M15 5l-7 7 7 7" />, go: <path d="M9 5l7 7-7 7" />, check: <path d="M5 12.500l4.500 4.500L19 7.500" />,
   lock: <><rect x="5" y="11" width="14" height="9" rx="2.500" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>, share: <path d="M12 15V4M8 7.500L12 4l4 3.500M5 13v6h14v-6" />,
   book: <path d="M12 6.500C10 5 7 4.500 4 5v13.500c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500V20" />, flag: <path d="M6 21V4M6 5h12l-3 4 3 4H6" />,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.300 9.300a2.800 2.800 0 1 1 4 3c-.900.500-1.300 1-1.300 1.900M12 17.300v.1" /></>,
   sound: <path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11" />, mute: <path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9.500l5 5M21.500 9.500l-5 5" />, trophy: <path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4.500 3.500 4.500M17 6h3c0 3-1 4.500-3.500 4.500M12 14v3M8 20h8M9.500 17h5" />,
 };
 export const Icon = ({ n, s = 22, w = 2.3 }) => <svg className="icon" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{P[n]}</svg>;
@@ -15,6 +16,7 @@ export const Btn = ({ kind = 'blue', to, className = '', children, ...p }) => { 
 export const num = (n) => Number(n ?? 0).toLocaleString('en-IN');
 export const rankArt = (name) => 'r' + ['Bronze', 'Silver', 'Gold', 'Platinum', 'Emerald', 'Ruby', 'Sapphire', 'Diamond', 'Master', 'Legend'].indexOf(name);
 export const TOPICS = [['cricket', 'Cricket', 'green'], ['mart', 'Mart', 'yellow'], ['hospital', 'Hospital', 'red'], ['company', 'Company', 'purple'], ['school', 'School', 'blue']];
+export const LEVELS = [['mine', 'My level'], ['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']];
 export const Stars = ({ n, s = 20 }) => <span className="stars" role="img" aria-label={`${n} of 3 stars`}>{[0, 1, 2].map((k) => <Art key={k} n="star" s={s} className={k < n ? '' : 'off'} />)}</span>;
 export const Bar = ({ value, label, color = 'green' }) => <span className={'bar ' + color} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100} aria-label={label}><span style={{ width: Math.max(0, Math.min(100, value * 100)) + '%' }} /></span>;
 

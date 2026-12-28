@@ -10,7 +10,7 @@ export function createAdmin({ game, auth }) {
   r.use(auth.requireUser, auth.requireAdmin);
 
   r.get('/stats', async (_req, res) => {
-    res.json({ skills: EXISTS.size, ...(await db.one(`SELECT (SELECT count(*) FROM users) AS players, (SELECT count(*) FROM matches) AS battles, (SELECT count(*) FROM progress) AS levels_played,
+    res.json({ skills: EXISTS.size, ...(await db.one(`SELECT (SELECT count(*) FROM users) AS players, (SELECT count(*) FROM matches WHERE NOT solo) AS battles, (SELECT count(*) FROM progress) AS levels_played,
       (SELECT count(*) FROM patterns_off) AS off, (SELECT count(*) FROM reports WHERE open) AS reports`)) });
   });
   // Skills of one world, each with a new sample question.

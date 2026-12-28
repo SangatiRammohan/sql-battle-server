@@ -4,6 +4,7 @@ import { Art, Bar, Btn, DataTable, Dialog, Icon, Sql, Tables, num } from '../ui.
 import { ModeSwitch, SqlInput, emptyAnswer } from '../SqlInput.jsx';
 import { play } from '../sound.js';
 import Lesson from './Lesson.jsx';
+import Guide from './Guide.jsx';
 
 export function Report({ id, onClose }) {
   const [sent, setSent] = useState(false), [error, setError] = useState('');
@@ -13,7 +14,7 @@ export function Report({ id, onClose }) {
 
 export default function Play({ start, title, me, onDone, onQuit }) {
   const [run, setRun] = useState(start), [mode, setModeState] = useState(load('mode', 'tap')), [value, setValue] = useState(emptyAnswer);
-  const [out, setOut] = useState(null), [busy, setBusy] = useState(false), [hint, setHint] = useState(null), [answer, setAnswer] = useState(null), [xp, setXp] = useState(me.xp), [report, setReport] = useState(false), [lesson, setLesson] = useState(false);
+  const [out, setOut] = useState(null), [busy, setBusy] = useState(false), [hint, setHint] = useState(null), [answer, setAnswer] = useState(null), [xp, setXp] = useState(me.xp), [report, setReport] = useState(false), [lesson, setLesson] = useState(false), [guide, setGuide] = useState(false);
   const q = run.question, right = out?.status === 'correct', skip = run.kind === 'skip';
   const setMode = (m) => { setModeState(m); save('mode', m); };
   const call = async (fn) => { setBusy(true); try { await fn(); } catch (e) { setOut({ status: 'problem', error: e.message }); } setBusy(false); };
@@ -25,6 +26,7 @@ export default function Play({ start, title, me, onDone, onQuit }) {
   };
   const next = () => { if (out.done) return onDone(out); setRun(out.next); setOut(null); setHint(null); setAnswer(null); setValue(emptyAnswer); window.scrollTo(0, 0); };
   if (lesson) return <Lesson level={run.level} inPlay onStart={() => setLesson(false)} />;
+  if (guide) return <Guide inPlay onDone={() => setGuide(false)} />;
   return <div className="play">
     <div className="play-top"><button type="button" className="square" aria-label="Close and save" onClick={onQuit}><Icon n="x" /></button><Bar value={(run.number - (right ? 0 : 1)) / run.total} label={`Question ${run.number} of ${run.total}`} color="pink" /><b className="count">{run.number} of {run.total}</b>{!skip && <span className="chip"><Art n="bolt" s={24} />{num(xp)}</span>}</div>
     <div className="play-grid">
@@ -44,7 +46,7 @@ export default function Play({ start, title, me, onDone, onQuit }) {
           {out && out.status !== 'correct' && <div className={'result ' + (out.status === 'wrong' ? 'wrong' : 'oops')}><h2>{out.status === 'wrong' ? 'Not the right result' : out.status === 'error' ? 'The query has an error' : 'Hold on'}</h2><p>{out.note ?? (out.status === 'error' ? out.error.replace(/\.?$/, '. ') + 'This does not count as a mistake.' : out.error ?? 'Your query ran, but the result is different.')}</p>{out.result && <><b>Your result</b><DataTable columns={out.result.columns} rows={out.result.rows.slice(0, 12)} /></>}</div>}
           {right && <div className="result right"><div><h2>Correct!</h2><p>{out.xp ? `+${out.xp} XP` : skip ? 'Keep going' : 'No XP, because you saw the answer'}</p></div><Art n="cheer" s={150} className="bob" /><Btn kind="green" autoFocus onClick={next}>{out.done ? 'Finish' : 'Next question'}</Btn></div>}
         </div>
-        <div className="links">{run.level && <button type="button" className="link" onClick={() => setLesson(true)}><Icon n="book" s={18} />Lesson</button>}<button type="button" className="link" onClick={() => setReport(true)}><Icon n="flag" s={18} />Report</button></div>
+        <div className="links">{run.level && <button type="button" className="link" onClick={() => setLesson(true)}><Icon n="book" s={18} />Lesson</button>}<button type="button" className="link" onClick={() => setGuide(true)}><Icon n="help" s={18} />Guide</button><button type="button" className="link" onClick={() => setReport(true)}><Icon n="flag" s={18} />Report</button></div>
       </section>
     </div>
     {report && <Report id={q.id} onClose={() => setReport(false)} />}

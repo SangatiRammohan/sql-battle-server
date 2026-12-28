@@ -1,43 +1,53 @@
-// Live 1v1 battles. The server keeps the clocks, so a player cannot change their time.
+// Live 1v1 battles, and solo matches against a computer rival. The server keeps the clocks, so a player cannot change their time.
 import { randomInt } from 'node:crypto';
 import { publicQuestion, readAnswer, fail } from './game.js';
+import { TOPIC_NAMES } from '../questions/topics.js';
 
 export const BANDS = {
-  easy: { from: 1, to: 15, seconds: 120, wins: 3 },
-  medium: { from: 16, to: 30, seconds: 180, wins: 2 },
-  hard: { from: 31, to: 50, seconds: 300, wins: 2 },
+  easy: { from: 1, to: 15, seconds: 120, wins: 3, soloXp: 5, bot: { solves: 0.55, from: 65, to: 105 } },
+  medium: { from: 16, to: 30, seconds: 180, wins: 2, soloXp: 10, bot: { solves: 0.65, from: 85, to: 150 } },
+  hard: { from: 31, to: 50, seconds: 300, wins: 2, soloXp: 15, bot: { solves: 0.75, from: 120, to: 240 } },
 };
+const COMPUTER = 0; // no account has this id
+// What the computer does in one round: when it solves the question (or null), and when it sends a wrong result.
+export function planBot({ seconds, bot }, rnd = Math.random) {
+  const solveAt = rnd() < bot.solves ? bot.from + rnd() * (bot.to - bot.from) : null, end = solveAt ?? seconds * 0.8;
+  return { solveAt, wrongAt: rnd() < 0.4 ? [end * (0.35 + rnd() * 0.4)] : [] };
+}
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export function attachBattles(io, { game, auth, options = {} }) {
-  const cfg = { penaltyMs: 15_000, breakMs: 6000, graceMs: 30_000, idleMs: 15 * 60_000, speed: 1, ...options };
+  const cfg = { planBot, penaltyMs: 15_000, breakMs: 6000, graceMs: 30_000, idleMs: 15 * 60_000, speed: 1, ...options };
   const { db } = game, rooms = new Map(), roomOf = new Map(); // roomOf: user id -> room
 
   io.use(async (socket, next) => { try { socket.data.user = await auth.userFromToken(socket.handshake.auth?.token); next(); } catch { next(new Error('Please log in.')); } });
 
   class Room {
-    constructor(host, band, mode) {
+    constructor(host, band, mode, solo = null) { // solo: { topic }
       do this.code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (rooms.has(this.code));
-      Object.assign(this, { band, mode, state: 'waiting', players: [], round: 0, rounds: [], ready: null, q: null });
+      Object.assign(this, { band, mode, solo, state: 'waiting', players: [], round: 0, rounds: [], ready: null, q: null });
       rooms.set(this.code, this);
       this.join(host);
+      if (solo) this.players.push({ id: COMPUTER, name: 'Computer', bot: true, score: 0, online: true, wrong: 0, deadline: 0, out: false, busy: null });
       this.touch();
     }
     touch() { clearTimeout(this.idle); this.idle = setTimeout(() => this.close('The room was closed after a long wait.'), cfg.idleMs); }
     join(user) { this.players.push({ id: user.id, name: user.username, score: 0, online: true, wrong: 0, deadline: 0, out: false, busy: null }); roomOf.set(user.id, this); }
+    get human() { return this.players[0]; }
+    get computer() { return this.solo ? this.players[1] : null; }
     get rules() { return BANDS[this.band]; }
     player(id) { return this.players.find((p) => p.id === id); }
     other(id) { return this.players.find((p) => p.id !== id); }
     state_() {
       const now = Date.now();
-      return { code: this.code, band: this.band, mode: this.mode, state: this.state, round: this.round, winsNeeded: this.rules.wins, secondsPerRound: this.rules.seconds, host: this.players[0]?.id,
-        players: this.players.map((p) => ({ id: p.id, name: p.name, score: p.score, online: p.online, wrong: p.wrong, out: p.out, msLeft: this.state === 'playing' ? Math.max(0, p.deadline - now) : this.rules.seconds * 1000 })),
+      return { code: this.code, band: this.band, mode: this.mode, solo: !!this.solo, state: this.state, round: this.round, winsNeeded: this.rules.wins, secondsPerRound: this.rules.seconds, host: this.players[0]?.id,
+        players: this.players.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, score: p.score, online: p.online, wrong: p.wrong, out: p.out, msLeft: this.state === 'playing' ? Math.max(0, p.deadline - now) : this.rules.seconds * 1000 })),
         question: this.state === 'playing' ? publicQuestion(this.q) : null };
     }
-    send(event, data) { for (const p of this.players) io.to('u' + p.id).emit(event, data); }
+    send(event, data) { for (const p of this.players) if (!p.bot) io.to('u' + p.id).emit(event, data); }
     update() { this.send('room', this.state_()); }
 
-    async prepare() { const [id] = await game.pickQuestions(this.rules.from, this.rules.to, 1); return db.one('SELECT * FROM questions WHERE id = $1', [id]); }
+    async prepare() { const [id] = await game.pickQuestions(this.rules.from, this.rules.to, 1, this.solo?.topic); return db.one('SELECT * FROM questions WHERE id = $1', [id]); }
     async nextRound() {
       if (this.state === 'over') return;
       this.touch();
@@ -47,7 +57,22 @@ export function attachBattles(io, { game, auth, options = {} }) {
       if (this.state === 'over') return;
       Object.assign(this, { q, state: 'playing', round: this.round + 1, startedAt: Date.now() });
       for (const p of this.players) { Object.assign(p, { wrong: 0, out: false, busy: null, deadline: this.startedAt + (this.rules.seconds * 1000) / cfg.speed }); this.arm(p); }
+      if (this.solo) this.runBot();
       this.update();
+    }
+    runBot() {
+      const bot = this.computer, round = this.round, now = () => this.state === 'playing' && this.round === round && !bot.out;
+      const plan = cfg.planBot(this.rules), after = (seconds, fn) => setTimeout(() => { if (now()) fn(); }, (seconds * 1000) / cfg.speed);
+      const lost = plan.wrongAt.length * cfg.penaltyMs / 1000;
+      if (plan.solveAt !== null && plan.solveAt > this.rules.seconds - lost) plan.solveAt = null; // its own penalties can cost it the round
+      bot.plan = plan;
+      bot.jobs = plan.wrongAt.map((s) => after(s, () => { bot.wrong++; bot.deadline -= cfg.penaltyMs / cfg.speed; this.arm(bot); this.update(); }));
+      if (plan.solveAt !== null) bot.jobs.push(after(plan.solveAt, () => this.botSolves()));
+    }
+    async botSolves() {
+      const round = this.round, me = this.human;
+      if (me.busy) await me.busy.done; // the player sent an answer first, so let that one finish
+      if (this.state === 'playing' && this.round === round) this.endRound(this.computer, this.computer.plan.solveAt);
     }
     arm(p) {
       clearTimeout(p.timer);
@@ -57,6 +82,7 @@ export function attachBattles(io, { game, auth, options = {} }) {
     timeUp(p) {
       p.out = true;
       if (this.players.every((x) => x.out)) return this.endRound(null);
+      if (this.solo && !p.bot) return this.computer.plan.solveAt === null ? this.endRound(null) : this.endRound(this.computer, this.computer.plan.solveAt); // nobody has to sit and watch the computer
       this.update();
     }
     async answer(p, body) {
@@ -85,7 +111,7 @@ export function attachBattles(io, { game, auth, options = {} }) {
     }
     endRound(winner, seconds = null) {
       this.state = 'break';
-      this.players.forEach((p) => clearTimeout(p.timer));
+      this.players.forEach((p) => { clearTimeout(p.timer); p.jobs?.forEach(clearTimeout); });
       if (winner) winner.score++;
       this.rounds.push({ number: this.round, winner: winner?.id ?? null, seconds, skill: this.q.skill, topic: this.q.topic, prompt: this.q.prompt, answer: this.q.answer_sql, hint: this.q.hint });
       const over = winner?.score === this.rules.wins || this.round >= this.rules.wins * 2 + 3;
@@ -104,14 +130,14 @@ export function attachBattles(io, { game, auth, options = {} }) {
       const gained = new Map();
       try {
         await db.tx(async (c) => {
-          await c.query('INSERT INTO matches (band, mode, player1, player2, score1, score2, winner, reason, rounds) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [this.band, this.mode, a.id, b.id, a.score, b.score, winner?.id ?? null, reason, JSON.stringify(this.rounds)]);
-          for (const p of [...this.players].sort((x, y) => x.id - y.id)) if (p.score) { gained.set(p.id, p.score * 100); await game.addXp(c, p.id, p.score * 100, 'battle'); }
+          await c.query('INSERT INTO matches (band, mode, player1, player2, score1, score2, winner, reason, rounds, solo) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [this.band, this.mode, a.id, b.bot ? null : b.id, a.score, b.score, winner?.bot ? null : winner?.id ?? null, reason, JSON.stringify(this.rounds), !!this.solo]);
+          for (const p of [...this.players].sort((x, y) => x.id - y.id)) if (p.score && !p.bot) { const xp = p.score * (this.solo ? this.rules.soloXp : 100); gained.set(p.id, xp); await game.addXp(c, p.id, xp, this.solo ? 'solo' : 'battle'); }
         });
       } catch (e) { gained.clear(); console.error('Match was not saved:', e.message); }
-      this.send('match:end', { reason, winner: winner?.id ?? null, players: this.players.map((p) => ({ id: p.id, name: p.name, score: p.score, xp: gained.get(p.id) ?? 0 })), rounds: this.rounds });
+      this.send('match:end', { reason, solo: !!this.solo, band: this.band, winner: winner?.id ?? null, players: this.players.map((p) => ({ id: p.id, name: p.name, bot: !!p.bot, score: p.score, xp: gained.get(p.id) ?? 0 })), rounds: this.rounds });
       this.remove();
     }
-    clear() { clearTimeout(this.idle); clearTimeout(this.pause); for (const p of this.players) { clearTimeout(p.timer); clearTimeout(p.away); } }
+    clear() { clearTimeout(this.idle); clearTimeout(this.pause); for (const p of this.players) { clearTimeout(p.timer); clearTimeout(p.away); p.jobs?.forEach(clearTimeout); } }
     remove() { rooms.delete(this.code); for (const p of this.players) if (roomOf.get(p.id) === this) roomOf.delete(p.id); }
     close(message) { if (this.state === 'over') return; this.state = 'over'; this.clear(); this.send('room:closed', { message }); this.remove(); }
     leave(p) {
@@ -143,6 +169,14 @@ export function attachBattles(io, { game, auth, options = {} }) {
       if (!Object.hasOwn(BANDS, band) || !['tap', 'type'].includes(mode)) throw fail(400, 'Choose a difficulty and tap or type.');
       if (roomOf.has(user.id)) throw fail(409, 'You are already in a room.');
       const room = new Room(user, band, mode); room.update(); return { code: room.code };
+    });
+    on('solo:start', async ({ band = 'easy', mode = 'tap', topic = 'mix' }) => {
+      if (!Object.hasOwn(BANDS, band) || !['tap', 'type'].includes(mode) || (topic !== 'mix' && !TOPIC_NAMES.includes(topic))) throw fail(400, 'Choose a difficulty, a topic, and tap or type.');
+      if (roomOf.has(user.id)) throw fail(409, 'You are already in a room.');
+      const room = new Room(user, band, mode, { topic: topic === 'mix' ? undefined : topic });
+      room.state = 'starting';
+      try { await room.nextRound(); } catch (e) { room.close('The match could not start. Try again.'); throw e; }
+      return {};
     });
     on('room:join', ({ code }) => {
       const room = rooms.get(String(code ?? '').trim().toUpperCase());

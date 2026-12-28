@@ -41,6 +41,9 @@ The admin page is at http://localhost:4150/admin.
 - XP: 10 for a correct answer, 5 with a hint, 2 for replays and practice, 0 if the answer was shown, 100 for each battle round won.
 - Stars: 3 for up to 2 mistakes and hints, 2 for up to 6, otherwise 1. A query with an error never counts as a mistake.
 - Battles: easy is worlds 1 to 15 (2 minutes, first to 3), medium is 16 to 30 (3 minutes, first to 2), hard is 31 to 50 (5 minutes, first to 2). A wrong result costs 15 seconds. A lost connection has 30 seconds to come back.
+- Solo match: the same difficulties and clocks against a computer rival. A round won gives 5, 10 or 15 XP for easy, medium or hard. Solo wins do not count as battle wins. The rival's speed is set by `bot` in `src/api/battle.js`.
+- Practice can follow the player's level, or use easy, medium or hard.
+- New players see a short guide to Tap and Type first. It can be opened again from Profile or during a question.
 - If 3 players report the same kind of question, it stops appearing until an admin turns it on again.
 
 The course is in `src/questions/templates.js` and the topics and names are in `src/questions/topics.js`.

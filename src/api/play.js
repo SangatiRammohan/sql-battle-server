@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { fail, publicQuestion, readAnswer } from './game.js';
+import { BANDS } from './battle.js';
 import { TOPIC_NAMES } from '../questions/topics.js';
 import { WORLDS } from '../questions/templates.js';
 import { WORLD_SIZE, COURSE_LEVELS, RANKS, LEVELS_PER_RANK, worldOf, worldTitle } from '../questions/build.js';
@@ -19,16 +20,18 @@ export function createPlay({ game, auth }) {
     const u = req.user, bosses = RANKS.map((_, i) => (i + 1) * LEVELS_PER_RANK);
     const s = await db.one(
       `SELECT (SELECT count(*) FROM progress WHERE user_id = $1) AS levels_done, (SELECT coalesce(sum(stars), 0) FROM progress WHERE user_id = $1) AS stars,
-         (SELECT count(*) FROM progress WHERE user_id = $1 AND stars = 3) AS perfect, (SELECT count(*) FROM matches WHERE winner = $1) AS wins,
+         (SELECT count(*) FROM progress WHERE user_id = $1 AND stars = 3) AS perfect, (SELECT count(*) FROM matches WHERE winner = $1 AND NOT solo) AS wins,
          ARRAY(SELECT level FROM progress WHERE user_id = $1 AND level = ANY($3)) AS bosses,
-         EXISTS (SELECT 1 FROM matches m, jsonb_array_elements(m.rounds) x WHERE (m.player1 = $1 OR m.player2 = $1) AND (x->>'winner')::bigint = $1 AND (x->>'seconds')::numeric <= 30) AS quick,
+         EXISTS (SELECT 1 FROM matches m, jsonb_array_elements(m.rounds) x WHERE (m.player1 = $1 OR m.player2 = $1) AND NOT m.solo AND (x->>'winner')::bigint = $1 AND (x->>'seconds')::numeric <= 30) AS quick,
          EXISTS (SELECT 1 FROM runs WHERE user_id = $1 AND kind = 'level' AND done AND mistakes = 0 AND hints = 0) AS clean,
          coalesce((SELECT streak FROM users WHERE id = $1 AND last_active >= (now() AT TIME ZONE $2)::date - 1), 0) AS streak,
          to_char(now() AT TIME ZONE $2, 'YYYY-MM-DD') AS today,
          ARRAY(SELECT DISTINCT to_char(created_at AT TIME ZONE $2, 'YYYY-MM-DD') FROM xp_events WHERE user_id = $1 AND created_at > now() - interval '8 days' ORDER BY 1) AS active_days`, [u.id, game.timezone, bosses]);
     const badges = [['first_win', s.wins >= 1], ['quick_solver', s.quick], ['no_mistakes', s.clean], ['champion', s.wins >= 10], ['sharp_aim', s.perfect >= 10]].map(([id, earned]) => ({ id, earned }));
-    res.json({ id: u.id, username: u.username, isAdmin: u.is_admin, xp: u.xp, streak: s.streak, today: s.today, activeDays: s.active_days, level: u.unlocked_level, world: worldOf(u.unlocked_level), worldTitle: worldTitle(worldOf(u.unlocked_level)), courseLevels: COURSE_LEVELS, levelsDone: s.levels_done, stars: Number(s.stars), wins: s.wins, badges, ranks: RANKS.map((name, i) => ({ name, level: bosses[i], earned: s.bosses.includes(bosses[i]) })) });
+    res.json({ id: u.id, username: u.username, guideDone: u.guide_done, isAdmin: u.is_admin, xp: u.xp, streak: s.streak, today: s.today, activeDays: s.active_days, level: u.unlocked_level, world: worldOf(u.unlocked_level), worldTitle: worldTitle(worldOf(u.unlocked_level)), courseLevels: COURSE_LEVELS, levelsDone: s.levels_done, stars: Number(s.stars), wins: s.wins, badges, ranks: RANKS.map((name, i) => ({ name, level: bosses[i], earned: s.bosses.includes(bosses[i]) })) });
   });
+
+  r.post('/guide-done', async (req, res) => { await db.q('UPDATE users SET guide_done = TRUE WHERE id = $1', [req.user.id]); res.json({ ok: true }); });
 
   r.get('/worlds', async (req, res) => {
     const mine = worldOf(req.user.unlocked_level), last = Math.max(WORLDS.length, mine);
@@ -66,9 +69,11 @@ export function createPlay({ game, auth }) {
     res.status(201).json(await view(await startRun(req.user.id, 'level', level, await game.levelQuestions(level))));
   });
   r.post('/practice/start', perUser(40), async (req, res) => {
-    const topic = req.body?.topic ?? 'mix', top = Math.min(WORLDS.length, worldOf(req.user.unlocked_level));
+    const topic = req.body?.topic ?? 'mix', band = req.body?.band ?? 'mine', top = Math.min(WORLDS.length, worldOf(req.user.unlocked_level));
     if (topic !== 'mix' && !TOPIC_NAMES.includes(topic)) throw fail(400, 'Unknown topic.');
-    res.status(201).json(await view(await startRun(req.user.id, 'practice', null, await game.pickQuestions(1, top, PRACTICE, topic === 'mix' ? undefined : topic))));
+    if (band !== 'mine' && !Object.hasOwn(BANDS, band)) throw fail(400, 'Unknown difficulty.');
+    const { from, to } = band === 'mine' ? { from: 1, to: top } : BANDS[band]; // "mine" uses only the worlds this player has reached
+    res.status(201).json(await view(await startRun(req.user.id, 'practice', null, await game.pickQuestions(from, to, PRACTICE, topic === 'mix' ? undefined : topic))));
   });
   // Two questions for each rank. The first miss ends the test, and you start after the last rank you passed.
   r.post('/skip-test/start', perUser(5), async (req, res) => {
@@ -154,7 +159,7 @@ export function createPlay({ game, auth }) {
     const rows = await db.q(
       `SELECT m.*, a.username AS name1, b.username AS name2 FROM matches m LEFT JOIN users a ON a.id = m.player1 LEFT JOIN users b ON b.id = m.player2
        WHERE m.player1 = $1 OR m.player2 = $1 ORDER BY m.id DESC LIMIT 20`, [req.user.id]);
-    res.json(rows.map((m) => { const one = m.player1 === req.user.id; return { id: m.id, band: m.band, rival: (one ? m.name2 : m.name1) ?? 'Deleted player', you: one ? m.score1 : m.score2, them: one ? m.score2 : m.score1, won: m.winner === req.user.id, draw: m.reason === 'draw', finishedAt: m.finished_at }; }));
+    res.json(rows.map((m) => { const one = m.player1 === req.user.id; return { id: m.id, band: m.band, solo: m.solo, rival: m.solo ? 'Computer' : (one ? m.name2 : m.name1) ?? 'Deleted player', you: one ? m.score1 : m.score2, them: one ? m.score2 : m.score1, won: m.winner === req.user.id, draw: m.reason === 'draw', finishedAt: m.finished_at }; }));
   });
   return r;
 }

@@ -7,7 +7,7 @@ import { fail } from './game.js';
 export function createAuth({ db, secret }) {
   if (!secret || secret.length < 32) throw new Error('JWT_SECRET must be set (32 characters or more). Run: npm run setup');
   const sign = (u) => jwt.sign({ sub: String(u.id), v: u.token_version }, secret, { algorithm: 'HS256', expiresIn: '30d' });
-  const COLS = 'id, username, is_admin, token_version, xp, unlocked_level, streak, last_active';
+  const COLS = 'id, username, is_admin, token_version, xp, unlocked_level, guide_done, streak, last_active';
 
   async function userFromToken(token) {
     let p;
