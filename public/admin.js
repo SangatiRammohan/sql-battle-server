@@ -93,12 +93,13 @@ const PAGES = {
 
   async battles(_a, q) {
     const kind = q.get('kind') ?? '', load = (before) => admin('battles?' + new URLSearchParams({ kind, ...(before && { before }) })), d = await load();
-    const STATE = { waiting: 'Waiting for a player', starting: 'Starting', playing: 'Playing', break: 'Between rounds' };
-    const rooms = (l) => el('.rooms', l.length ? l.map((r) => el('.card.room', el('b', r.players.map((p) => p.name).join(' vs ')), el('p', `${r.players.map((p) => p.score).join(' : ')}, round ${r.round}`), el('p.soft', `${STATE[r.state] ?? r.state}. ${cap(r.band)}, ${r.solo ? 'solo' : 'room ' + r.code}, ${r.mode}`), r.players.some((p) => !p.online) && el('span.pill.bad', 'A player lost connection'))) : el('p.soft', 'Nobody is playing a match right now.'));
-    let now = rooms(d.live), rows = d.rows, list = matches(rows);
+    const STATE = { intro: 'Getting ready', waiting: 'Waiting for a player', starting: 'Starting', playing: 'Playing', break: 'Between rounds' };
+    const rooms = (l) => el('.rooms', l.length ? l.map((r) => el('.card.room', el('b', r.players.map((p) => p.name).join(' vs ')), el('p', `${r.players.map((p) => p.score).join(' : ')}, round ${r.round}`), el('p.soft', `${STATE[r.state] ?? r.state}. ${cap(r.band)}, ${r.solo ? 'solo' : r.random ? 'random players' : 'room ' + r.code}, ${r.mode}`), r.players.some((p) => !p.online) && el('span.pill.bad', 'A player lost connection'))) : el('p.soft', 'Nobody is playing a match right now.'));
+    const search = (l) => el('p.soft', l.length ? ['Looking for a random player: ', l.map((x, i) => [i ? ', ' : '', link(x.id, x.name), ` (${x.band}, ${clock(x.seconds)})`])] : 'Nobody is looking for a random player.');
+    let look = search(d.looking), now = rooms(d.live), rows = d.rows, list = matches(rows);
     const more = el('button.btn.more', { hidden: !d.more, onclick: async () => { more.disabled = true; try { const n = await load(rows.at(-1).id); rows = [...rows, ...n.rows]; const x = matches(rows); list.replaceWith(x); list = x; more.hidden = !n.more; } catch (e) { alertBar(e.message); } more.disabled = false; } }, 'Show older');
-    return { nodes: [head('Battles'), el('h2', 'Being played now'), now, el('.head', el('h2', 'Finished matches'), el('.tabs', [['', 'All'], ['battle', '1v1'], ['solo', 'Solo']].map(([k, n]) => el('a', { href: '#battles' + (k && '?kind=' + k), 'aria-current': k === kind ? 'page' : null }, n)))), list, more],
-      every: 6, tick: async () => { const n = await load(), x = rooms(n.live); now.replaceWith(x); now = x; const fresh = n.rows.filter((m) => m.id > (rows[0]?.id ?? 0)); if (fresh.length) { rows = [...fresh, ...rows]; const y = matches(rows); list.replaceWith(y); list = y; } } };
+    return { nodes: [head('Battles'), el('h2', 'Being played now'), look, now, el('.head', el('h2', 'Finished matches'), el('.tabs', [['', 'All'], ['battle', '1v1'], ['solo', 'Solo']].map(([k, n]) => el('a', { href: '#battles' + (k && '?kind=' + k), 'aria-current': k === kind ? 'page' : null }, n)))), list, more],
+      every: 6, tick: async () => { const n = await load(), x = rooms(n.live); now.replaceWith(x); now = x; const y2 = search(n.looking); look.replaceWith(y2); look = y2; const fresh = n.rows.filter((m) => m.id > (rows[0]?.id ?? 0)); if (fresh.length) { rows = [...fresh, ...rows]; const y = matches(rows); list.replaceWith(y); list = y; } } };
   },
 
   async learning() {
@@ -129,7 +130,7 @@ const act = (text, cls, path) => el('button.btn' + cls, { onclick: async (e) => 
 const small = (cols, rows, name) => el('.scroll', el('b', name), el('table', el('tbody', el('tr', cols.map((c) => el('th', c))), rows.map((r) => el('tr', r.map((v) => el('td', v === null ? 'NULL' : v)))))));
 const sample = (q) => [el('h3', q.prompt), q.hint && el('p.soft', 'Hint: ' + q.hint), el('pre', q.sql), el('details', el('summary', 'See the tables and the correct result'), el('.data', q.tables.map((t) => small(t.columns.map((c) => c.name), t.rows, t.name)), small(q.expected.columns, q.expected.rows, 'Correct result')))];
 const matches = (rows) => table(['Players', 'Score', 'Type', 'Rounds', 'Finished'], rows.map((m) => { const win = (one) => (one ? m.winner !== null && m.winner === m.player1 : m.solo ? m.winner === null && m.reason !== 'draw' : m.winner !== null && m.winner === m.player2), who = (id, name, w) => [m.solo && !id ? el('span', name) : link(id, name), w ? ' (won)' : ''];
-  return [el('span', who(m.player1, m.name1, win(true)), ' vs ', who(m.player2, m.name2, win(false))), el('b.nowrap', `${m.score1} : ${m.score2}`), `${m.solo ? 'Solo' : '1v1'}, ${m.band}${m.reason === 'left' ? ', left early' : m.reason === 'draw' ? ', draw' : ''}`,
+  return [el('span', who(m.player1, m.name1, win(true)), ' vs ', who(m.player2, m.name2, win(false))), el('b.nowrap', `${m.score1} : ${m.score2}`), `${m.solo ? 'Solo' : m.random ? 'Random' : '1v1'}, ${m.band}${m.reason === 'left' ? ', left early' : m.reason === 'draw' ? ', draw' : ''}`,
     m.rounds.length ? el('details', el('summary.nowrap', many(m.rounds.length, 'round')), m.rounds.map((r, i) => el('p.soft', `${i + 1}. ${r.skill}: ${r.winner === null ? 'nobody' : r.winner === m.player1 ? m.name1 : m.name2}, ${clock(r.seconds)}`))) : '-', el('span.nowrap', when(m.finished_at))]; }), 'No matches yet.');
 
 // ---- Moving between pages

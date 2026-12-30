@@ -11,7 +11,7 @@ export const starsFor = (mistakes, hints) => (mistakes + hints <= 2 ? 3 : mistak
 const PRACTICE = 10, SKIP_EACH = 2, HIDE_AFTER = 3;
 const int = (v, name) => { const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 1_000_000) throw fail(400, `Bad ${name}.`); return n; };
 
-export function createPlay({ game, auth }) {
+export function createPlay({ game, auth, live = {} }) {
   const { db } = game, r = Router();
   r.use(auth.requireUser);
   r.use((req, _res, next) => { if (req.user.temp_until && req.path !== '/me') throw fail(403, 'Choose a new password first.'); next(); });
@@ -158,15 +158,29 @@ export function createPlay({ game, auth }) {
   });
 
   // Weekly XP. "friends" are the people you have battled.
+  // XP this week, only for this player and the people they battled. Nobody can get the full list of players.
+  const WEEK = `x.created_at >= date_trunc('week', now() AT TIME ZONE $2) AT TIME ZONE $2`;
   r.get('/leaderboard', async (req, res) => {
-    const friends = req.query.scope !== 'all';
     const rows = await db.q(
-      `SELECT u.id, u.username, coalesce(sum(x.amount), 0)::int AS xp FROM users u
-       LEFT JOIN xp_events x ON x.user_id = u.id AND x.created_at >= date_trunc('week', now() AT TIME ZONE $2) AT TIME ZONE $2
-       WHERE NOT u.blocked AND (NOT $3 OR u.id = $1 OR EXISTS (SELECT 1 FROM matches m WHERE (m.player1 = $1 AND m.player2 = u.id) OR (m.player2 = $1 AND m.player1 = u.id)))
-       GROUP BY u.id ORDER BY xp DESC, u.id LIMIT 50`, [req.user.id, game.timezone, friends]);
+      `SELECT u.id, u.username, coalesce(sum(x.amount), 0)::int AS xp FROM users u LEFT JOIN xp_events x ON x.user_id = u.id AND ${WEEK}
+       WHERE NOT u.blocked AND (u.id = $1 OR u.id IN (SELECT player2 FROM matches WHERE player1 = $1 UNION SELECT player1 FROM matches WHERE player2 = $1))
+       GROUP BY u.id ORDER BY xp DESC, u.id LIMIT 50`, [req.user.id, game.timezone]);
     res.json(rows.map((x, i) => ({ place: i + 1, username: x.username, xp: x.xp, you: x.id === req.user.id })));
   });
+  // The player's own place among everyone, without any names
+  r.get('/my-place', async (req, res) => {
+    const x = await db.one(
+      `WITH week AS (SELECT x.user_id, sum(x.amount) AS xp FROM xp_events x JOIN users u ON u.id = x.user_id WHERE NOT u.blocked AND ${WEEK} GROUP BY x.user_id HAVING sum(x.amount) > 0), me AS (SELECT xp FROM week WHERE user_id = $1)
+       SELECT (SELECT count(*) FROM week) AS players, (SELECT 1 + count(*) FROM week w WHERE w.xp > me.xp) AS place, me.xp AS mine FROM (SELECT 1) one LEFT JOIN me ON TRUE`, [req.user.id, game.timezone]);
+    res.json({ place: x.mine ? x.place : null, players: x.players });
+  });
+
+  // "Don't match me again". Only for people this player really met.
+  r.get('/avoids', async (req, res) => { res.json(await db.q('SELECT u.id, u.username FROM avoids a JOIN users u ON u.id = a.other_id WHERE a.user_id = $1 ORDER BY lower(u.username)', [req.user.id])); });
+  const met = async (req) => { const id = Number(req.params.id); if (!Number.isSafeInteger(id) || id < 1 || id === req.user.id || !(await db.one('SELECT 1 AS y FROM matches WHERE (player1 = $1 AND player2 = $2) OR (player1 = $2 AND player2 = $1) LIMIT 1', [req.user.id, id]))) throw fail(404, 'You have not battled that player.'); return id; };
+  r.put('/avoids/:id', async (req, res) => { const id = await met(req); await db.q('INSERT INTO avoids (user_id, other_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.user.id, id]); live.battles?.avoid(req.user.id, id, true); res.json({ ok: true }); });
+  r.delete('/avoids/:id', async (req, res) => { const id = Number(req.params.id) || 0; await db.q('DELETE FROM avoids WHERE user_id = $1 AND other_id = $2', [req.user.id, id]); live.battles?.avoid(req.user.id, id, false); res.json({ ok: true }); });
+
   r.get('/matches', async (req, res) => {
     const rows = await db.q(
       `SELECT m.*, a.username AS name1, b.username AS name2 FROM matches m LEFT JOIN users a ON a.id = m.player1 LEFT JOIN users b ON b.id = m.player2

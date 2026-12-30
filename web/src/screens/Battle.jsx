@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import { BASE, getToken, load, save } from '../api.js';
+import { BASE, api, getToken, load, save } from '../api.js';
 import { go } from '../router.jsx';
 import { Art, Btn, Confetti, DataTable, Icon, Loading, Sql, TOPICS, Tables } from '../ui.jsx';
 import Scene from '../Scene.jsx';
@@ -13,14 +13,19 @@ const callIt = (p) => (p.bot ? 'The computer' : p.name);
 const clock = (ms) => { const s = Math.ceil(Math.max(0, ms) / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 export default function Battle({ me, code: invited, refresh }) {
-  const socket = useRef(null), [online, setOnline] = useState(null), [room, setRoom] = useState(null), [round, setRound] = useState(null), [end, setEnd] = useState(null), [note, setNote] = useState('');
+  const socket = useRef(null), [online, setOnline] = useState(null), [room, setRoom] = useState(null), [round, setRound] = useState(null), [end, setEnd] = useState(null), [search, setSearch] = useState(null), [note, setNote] = useState('');
+  const finder = useRef(null), looking = useRef(false), want = useRef({ band: 'easy', mode: 'tap' }); // want: what the player is looking for
+  useEffect(() => { looking.current = !!search; }, [search]);
   useEffect(() => {
+    const find = async () => { const r = await s.timeout(20000).emitWithAck('random:find', want.current).catch(() => ({ ok: false, error: 'No answer from the server. Try again.' })); if (!r.ok) { setSearch(null); setNote(r.error); } };
+    finder.current = (w = want.current) => { want.current = w; setNote(''); setEnd(null); setSearch(Date.now()); looking.current = true; return find(); };
     const s = io(BASE || undefined, { auth: (cb) => cb({ token: getToken() }) });
     socket.current = s;
     let joined = false;
-    s.on('connect', async () => { setOnline(true); if (invited && !joined) { joined = true; const r = await s.emitWithAck('room:join', { code: invited }); if (!r.ok) setNote(r.error); go('/battle', { replace: true }); } });
+    s.on('connect', async () => { setOnline(true); if (looking.current) find(); /* the search goes on after a short loss of connection */ if (invited && !joined) { joined = true; const r = await s.emitWithAck('room:join', { code: invited }); if (!r.ok) setNote(r.error); go('/battle', { replace: true }); } });
     s.on('disconnect', () => setOnline(false)); s.on('connect_error', () => setOnline(false));
-    s.on('room', (r) => { setRoom({ ...r, at: Date.now() }); if (r.state === 'playing') setRound(null); setEnd(null); });
+    s.on('queue:closed', ({ message }) => { setSearch(null); setNote(message); });
+    s.on('room', (r) => { setSearch(null); setRoom({ ...r, at: Date.now() }); if (r.state === 'playing') setRound(null); setEnd(null); });
     s.on('round:end', (r) => { setRound({ ...r, at: Date.now() }); play(r.winner === me.id ? 'right' : 'wrong'); });
     s.on('match:end', (m) => { setEnd(m); setRoom(null); setRound(null); if (m.winner === me.id) play('win'); refresh(); });
     s.on('room:closed', ({ message }) => { setRoom(null); setRound(null); setNote(message); });
@@ -30,8 +35,9 @@ export default function Battle({ me, code: invited, refresh }) {
 
   if (online === null) return <Loading text="Connecting..." />;
   const lost = !online && <p className="offline" role="alert">Connection lost. Trying to reconnect. You have 30 seconds before you lose a battle in progress.</p>;
-  if (end) return <Result {...{ end, me }} again={() => setEnd(null)} />;
-  if (!room) return <>{lost}<Lobby {...{ me, ask, note }} /></>;
+  if (end) return <Result {...{ end, me }} again={() => (end.random ? finder.current() : setEnd(null))} lobby={() => setEnd(null)} />;
+  if (search && !room) return <>{lost}<Searching {...{ me, since: search }} {...want.current} stop={() => { setSearch(null); return ask('random:stop'); }} swap={async (event) => { setSearch(null); await ask(event, want.current); }} /></>;
+  if (!room) return <>{lost}<Lobby {...{ me, ask, note }} find={(w) => finder.current(w)} /></>;
   if (room.state === 'waiting' || room.state === 'starting') return <>{lost}<Waiting {...{ room, me, ask, note }} /></>;
   if (room.state === 'intro') return <Intro {...{ room, me }} />;
   return <>{lost}<Live {...{ room, me, ask, note, round }} /></>;
@@ -45,26 +51,41 @@ const Versus = ({ rival, title, names, big }) => <Scene name={big ? 'vs' : 'lobb
 function Intro({ room, me }) {
   const rival = room.players.find((p) => p.id !== me.id), [, name, , time] = BANDS.find((b) => b[0] === room.band);
   useEffect(() => { document.documentElement.classList.add('in-battle'); play('start'); return () => document.documentElement.classList.remove('in-battle'); }, []);
-  return <div className="intro" role="status"><Versus big rival={rival?.bot ? 'bot' : 'rival'} title="Get ready!" names={[me.username, rival?.name]} /><p>{name}, {time} a round</p></div>;
+  return <div className="intro" role="status"><Versus big rival={rival?.bot ? 'bot' : 'rival'} title="Get ready!" names={[me.username, rival?.name]} /><p>{name}, {time} a round{room.random && rival?.mode !== room.mode && `. You ${room.mode === 'tap' ? 'tap' : 'type'}, ${rival.name} ${rival.mode === 'tap' ? 'taps' : 'types'}`}</p></div>;
 }
 
-function Lobby({ me, ask, note }) {
-  const [who, setWho] = useState(load('who', 'friend')), [topic, setTopic] = useState(load('soloTopic', 'mix')), solo = who === 'computer';
-  const [band, setBand] = useState(load('band', 'easy')), [mode, setMode] = useState(load('mode', 'tap')), [code, setCode] = useState(''), [busy, setBusy] = useState(false);
+// Looking for a random player. After half a minute there are other things to do.
+function Searching({ me, since, band: id, mode, stop, swap }) {
+  const [now, tick] = useState(Date.now()), [from, setFrom] = useState(since), [busy, setBusy] = useState(false), band = BANDS.find((b) => b[0] === id) ?? BANDS[0];
+  useEffect(() => { const t = setInterval(() => tick(Date.now()), 500); return () => clearInterval(t); }, []);
+  const wait = Math.max(0, now - since), long = now - from >= 30_000, act = (f) => async () => { setBusy(true); await f(); };
+  return <div className="narrow lobby">
+    <Versus title="Finding a player" names={[me.username, 'Searching...']} />
+    <div className="card searching"><strong>{clock(Math.floor(wait / 1000) * 1000)}</strong><p role="status">{wait < 10_000 ? `Looking for someone near your level who ${mode === 'tap' ? 'taps' : 'types'} too.` : 'Looking for anyone on the same difficulty.'}</p></div>
+    <p className="lead">{band[1]}, {band[3]} a round, {band[4].toLowerCase()}, {mode === 'tap' ? 'tap' : 'typing'}</p>
+    {long ? <section className="card nobody" role="status"><h2>Nobody is free yet</h2><p>You can keep waiting or play another way.</p><Btn onClick={() => setFrom(Date.now())}>Keep waiting</Btn><Btn kind="white" disabled={busy} onClick={act(() => swap('solo:start'))}>Play the computer</Btn><Btn kind="white" disabled={busy} onClick={act(() => swap('room:create'))}>Invite a friend</Btn></section> : null}
+    <Btn kind="white" disabled={busy} onClick={act(stop)}>Stop looking</Btn>
+  </div>;
+}
+
+function Lobby({ me, ask, note, find }) {
+  const [who, setWho] = useState(load('who2', 'random')), [topic, setTopic] = useState(load('soloTopic', 'mix')), solo = who === 'computer', random = who === 'random';
+  const [band, setBand] = useState(load('band', 'easy')), [mode, setModeState] = useState(load('mode', 'tap')), [code, setCode] = useState(''), [busy, setBusy] = useState(false);
+  const setMode = (m) => { setModeState(m); save('mode', m); };
   const run = async (f) => { setBusy(true); await f(); setBusy(false); };
   const [, bandName, worlds, , , , from, xp] = BANDS.find((b) => b[0] === band) ?? BANDS[0];
   return <div className="narrow lobby">
     <Versus rival={solo ? 'bot' : 'rival'} title={solo ? 'Solo match' : '1v1 battle'} />
-    <div className="switch" role="group" aria-label="Who to play">{[['friend', 'Play with a friend'], ['computer', 'Play alone']].map(([k, t]) => <button type="button" key={k} aria-pressed={who === k} onClick={() => { setWho(k); save('who', k); }}>{t}</button>)}</div>
+    <div className="switch trio" role="group" aria-label="Who to play">{[['random', 'Random player'], ['friend', 'Friend'], ['computer', 'Computer']].map(([k, t]) => <button type="button" key={k} aria-pressed={who === k} onClick={() => { setWho(k); save('who2', k); }}>{t}</button>)}</div>
     <p className="error" role="alert">{note}</p>
-    {!solo && <form className="card join" onSubmit={(e) => { e.preventDefault(); run(() => ask('room:join', { code })); }}><label>Have a room code?<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} maxLength={4} placeholder="K7QX" autoComplete="off" autoCapitalize="characters" /></label><Btn kind="gold" type="submit" disabled={code.length !== 4 || busy}>Join</Btn></form>}
-    <h2>{solo ? 'Choose the difficulty' : 'Or create a room'}</h2>
+    {who === 'friend' && <form className="card join" onSubmit={(e) => { e.preventDefault(); run(() => ask('room:join', { code })); }}><label>Have a room code?<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} maxLength={4} placeholder="K7QX" autoComplete="off" autoCapitalize="characters" /></label><Btn kind="gold" type="submit" disabled={code.length !== 4 || busy}>Join</Btn></form>}
+    <h2>{who === 'friend' ? 'Or create a room' : 'Choose the difficulty'}</h2>
     <div className="bands" role="group" aria-label="Difficulty">{BANDS.map(([id, name, range, time, wins, c]) => <button type="button" key={id} className={'band ' + c} aria-pressed={band === id} onClick={() => { setBand(id); save('band', id); }}><b>{name}</b><strong>{time}</strong>{wins}<small>{range}</small></button>)}</div>
     {me.world < from && <p className="heads-up">{bandName} uses SQL from {worlds.toLowerCase()}. You are in world {me.world}, so some of it will be new to you.</p>}
     {solo && <><h2>Topic</h2><div className="pick" role="group" aria-label="Topic">{[['mix', 'Mix all', 'star'], ...TOPICS.map(([k, t]) => [k, t, k])].map(([k, t, art]) => <button type="button" key={k} aria-pressed={topic === k} onClick={() => { setTopic(k); save('soloTopic', k); }}><Art n={art} s={34} />{t}</button>)}</div></>}
-    <h2>{solo ? 'Answer with' : 'Both players use'}</h2><ModeSwitch mode={mode} setMode={setMode} />
-    {solo ? <Btn className="big" disabled={busy} onClick={() => run(() => ask('solo:start', { band, mode, topic }))}>{busy ? 'Making your question...' : 'Start match'}</Btn> : <Btn className="big" disabled={busy} onClick={() => run(() => ask('room:create', { band, mode }))}>Create room</Btn>}
-    <p className="small">{solo ? `Solve each question before the computer does. You get ${xp} XP for each round you win.` : 'Both players get the same question.'} A wrong result costs 15 seconds. An error costs nothing.</p>
+    <h2>{who === 'friend' ? 'Both players use' : 'Answer with'}</h2><ModeSwitch mode={mode} setMode={setMode} />
+    {random ? <Btn className="big" disabled={busy} onClick={() => run(() => find({ band, mode }))}>Find a player</Btn> : solo ? <Btn className="big" disabled={busy} onClick={() => run(() => ask('solo:start', { band, mode, topic }))}>{busy ? 'Making your question...' : 'Start match'}</Btn> : <Btn className="big" disabled={busy} onClick={() => run(() => ask('room:create', { band, mode }))}>Create room</Btn>}
+    <p className="small">{solo ? `Solve each question before the computer does. You get ${xp} XP for each round you win.` : random ? 'You meet someone who is also looking right now. They see only your username.' : 'Both players get the same question.'} A wrong result costs 15 seconds. An error costs nothing.</p>
   </div>;
 }
 
@@ -104,11 +125,18 @@ function Live({ room, me, ask, note, round }) {
   </div>;
 }
 
-function Result({ end, me, again }) {
+// Only for random battles, and it can be undone
+function Avoid({ rival }) {
+  const [on, set] = useState(false), [note, setNote] = useState('');
+  const flip = async () => { setNote(''); try { await api('/avoids/' + rival.id, undefined, on ? 'DELETE' : 'PUT'); set(!on); } catch (e) { setNote(e.message); } };
+  return <p className="avoid" aria-live="polite">{on && <>You will not be matched with {rival.name} again. </>}{note} <button type="button" className="link" onClick={flip}>{on ? 'Undo' : `Don't match me with ${rival.name} again`}</button></p>;
+}
+
+function Result({ end, me, again, lobby }) {
   const mine = end.players.find((p) => p.id === me.id), rival = end.players.find((p) => p.id !== me.id), won = end.winner === me.id, draw = end.winner === null, learn = end.rounds.filter((r) => r.winner !== me.id).slice(0, 3);
   return <div className="finish"><h1>{won ? 'You won!' : draw ? 'It is a draw' : `${callIt(rival)} won`}</h1><Scene key={won ? 'win' : 'lose'} name={won ? 'win' : 'lose'} values={won ? {} : { draw, rival: rival.bot ? 'bot' : 'rival' }} fallback={<>{won && <Confetti />}<Art n={won ? 'champ' : 'wave'} s={250} className="bob" /></>} />{end.reason === 'left' && <p className="lead">{won ? `${rival.name} left the battle.` : end.solo ? 'You left the match.' : 'You left the battle.'}</p>}
     <div className="two"><div className="card stat"><Art n="trophy" s={48} /><b>{mine.score} : {rival.score}</b></div><div className="card stat"><Art n="bolt" s={48} /><b>+{mine.xp} XP</b></div></div>
     {end.rounds.length > 0 && <DataTable columns={['Round', 'Winner', 'Time']} rows={end.rounds.map((r) => [`${r.number}. ${r.skill}`, r.winner === null ? 'Nobody' : r.winner === me.id ? 'You' : rival.name, r.seconds === null ? '-' : clock(r.seconds * 1000)])} className="plain" />}
     {learn.length > 0 && <section className="learn"><h2>Learn from the rounds you missed</h2>{learn.map((r) => <div className="card" key={r.number}><p>{r.prompt}</p><Sql>{r.answer}</Sql><p className="small">{r.hint}</p></div>)}</section>}
-    <div className="finish-actions"><Btn onClick={again}>{end.solo ? 'New match' : 'New battle'}</Btn><Btn kind="white" to="/">Home</Btn></div></div>;
+    <div className="finish-actions"><Btn onClick={again}>{end.random ? 'Find another player' : end.solo ? 'New match' : 'New battle'}</Btn>{end.random && <Btn kind="white" onClick={lobby}>Change battle</Btn>}<Btn kind="white" to="/">Home</Btn></div>{end.random && <Avoid rival={rival} />}</div>;
 }

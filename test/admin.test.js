@@ -48,7 +48,7 @@ test('admin dashboard', async (t) => {
   assert.equal((await api('/api/me', { token: ram })).status, 401); await assert.rejects(s.socket(ram));
   const login = (password) => api('/api/auth/login', { body: { username: 'ram', password } });
   assert.match((await login('password123')).error, /blocked/); assert.equal((await login('wrong-password')).status, 401);
-  assert.equal((await api('/api/leaderboard?scope=all', { token: kiran })).list.length, 2);
+  assert.equal((await api('/api/leaderboard', { token: kiran })).list.length, 1);
   await admin(`players/${id}/unblock`, {}); assert.equal((await api('/api/me', { token: ram })).status, 200);
   assert.equal((await admin('players/1/block', {})).status, 400); assert.equal((await admin('players/1/reset-password', {})).status, 400); // admins are safe here
 

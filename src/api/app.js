@@ -41,7 +41,7 @@ export async function createApp(cfg) {
   app.use('/api/auth', auth.router);
   const live = {}; // filled in below, once battles are ready
   app.use('/api/admin', createAdmin({ game, auth, live }));
-  app.use('/api', createPlay({ game, auth }));
+  app.use('/api', createPlay({ game, auth, live }));
   // The web app, when it has been built into this server
   const web = fileURLToPath(new URL('../../web/dist', import.meta.url));
   if (existsSync(web + '/index.html')) {

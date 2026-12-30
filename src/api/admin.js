@@ -67,12 +67,12 @@ export function createAdmin({ game, auth, live = {} }) {
   r.post('/players/:id/unblock', async (req, res) => { const p = await change(req); await db.q('UPDATE users SET blocked = FALSE WHERE id = $1', [p.id]); await did(req, 'unblock', { name: p.username }); res.json({ ok: true }); });
   r.post('/players/:id/reset-password', async (req, res) => { const p = await change(req), password = await giveTempPassword(db, p.id); live.battles?.kick(p.id); await did(req, 'reset', { name: p.username }); res.set('Cache-Control', 'no-store').json({ password }); });
 
-  const matchList = (where, v, limit) => db.q(`SELECT m.id, m.band, m.mode, m.solo, m.score1, m.score2, m.reason, m.finished_at, m.player1, m.player2, m.winner, coalesce(a.username, 'Deleted player') AS name1, CASE WHEN m.solo THEN 'Computer' ELSE coalesce(b.username, 'Deleted player') END AS name2,
+  const matchList = (where, v, limit) => db.q(`SELECT m.id, m.band, m.mode, m.solo, m.random, m.score1, m.score2, m.reason, m.finished_at, m.player1, m.player2, m.winner, coalesce(a.username, 'Deleted player') AS name1, CASE WHEN m.solo THEN 'Computer' ELSE coalesce(b.username, 'Deleted player') END AS name2,
       (SELECT coalesce(jsonb_agg(jsonb_build_object('skill', x->'skill', 'seconds', x->'seconds', 'winner', x->'winner')), '[]') FROM jsonb_array_elements(m.rounds) x) AS rounds
     FROM matches m LEFT JOIN users a ON a.id = m.player1 LEFT JOIN users b ON b.id = m.player2 ${where} ORDER BY m.id DESC LIMIT ${limit}`, v);
   r.get('/battles', async (req, res) => {
     const kind = { solo: 'm.solo', battle: 'NOT m.solo' }[req.query.kind] ?? 'TRUE', rows = await matchList(`WHERE ${kind} AND ($1::bigint IS NULL OR m.id < $1)`, [req.query.before ? id_(req.query.before) : null], PAGE + 1);
-    res.json({ live: live.battles?.live() ?? [], more: rows.length > PAGE, rows: rows.slice(0, PAGE) });
+    res.json({ live: live.battles?.live() ?? [], looking: live.battles?.waiting() ?? [], more: rows.length > PAGE, rows: rows.slice(0, PAGE) });
   });
 
   // Where players stop, and which skills go wrong most

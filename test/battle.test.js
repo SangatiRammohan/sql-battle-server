@@ -51,7 +51,7 @@ test('live battles', async (t) => {
   const me = await s.api('/api/me', { token: wtoken }); assert.equal(me.xp, 200); assert.equal(me.wins, 1); assert.equal(me.badges[0].earned, true); assert.equal(me.badges[1].earned, true);
   assert.equal((await s.api('/api/matches', { token: ta })).list[0].rival, 'Kiran');
   assert.equal((await s.api('/api/leaderboard', { token: ta })).list.length, 2);
-  assert.equal((await s.api('/api/leaderboard?scope=all', { token: ta })).list.length, 3);
+  assert.equal((await s.api('/api/leaderboard?scope=all', { token: ta })).list.length, 2, 'nobody can get the full list');
 
   // leaving loses the match
   await begin('tap', 'easy'); await a.ask('battle:start');

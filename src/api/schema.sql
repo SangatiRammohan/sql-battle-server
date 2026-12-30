@@ -65,3 +65,9 @@ CREATE INDEX IF NOT EXISTS attempts_age ON attempts (created_at);
 CREATE TABLE IF NOT EXISTS admin_log (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, admin TEXT NOT NULL, type TEXT NOT NULL, data JSONB NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS random BOOLEAN NOT NULL DEFAULT FALSE; -- found by "Random player"
+-- "Don't match me again". Works both ways, and only for random battles.
+CREATE TABLE IF NOT EXISTS avoids (
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, other_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (user_id, other_id)
+);
+CREATE INDEX IF NOT EXISTS avoids_other ON avoids (other_id);
