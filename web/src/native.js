@@ -1,6 +1,9 @@
 import { go } from './router.jsx';
 // Things only the Android app has: back button, vibration, the phone's share sheet.
 export const native = !!window.Capacitor?.isNativePlatform?.();
+// Opened from the Home Screen icon, so it already runs like an app
+export const installed = native || navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+export const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 export const buzz = (pattern) => { if (native) navigator.vibrate?.(pattern); };
 
 export async function share(text, url) {

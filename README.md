@@ -70,6 +70,10 @@ The app uses the same code as the website and lives in `web/android` (Capacitor 
 
 The app talks to the address given in the workflow. If the game moves to another domain, build a new version with the new address while the old one still works. The server must have `https://localhost` in `ALLOWED_ORIGINS`, because that is the address the app uses inside the phone.
 
+## iPhone
+
+iPhones cannot install an APK. Players open the site in Safari and use Share, Add to Home Screen. The game then has its own icon and runs full screen, and it updates together with the website. The icons are in `web/public/icons` and the name is in `web/public/manifest.webmanifest`. The home page shows "Download app" and "Add to iPhone" together, and hides both when the game already runs as an app.
+
 ## Backups on the server
 
 Run once: `sudo bash deploy/install-backup.sh`. It saves the database every day at 3:15 in the morning to `/var/backups/sql-battle` and keeps 14 days. To save one now: `sudo bash deploy/backup.sh`. The files are on the same server, so copy one to another place from time to time.

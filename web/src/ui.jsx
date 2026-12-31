@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from './api.js';
-import { native } from './native.js';
+import { BASE, api } from './api.js';
+import { installed, iphone, native, share } from './native.js';
 import { Link } from './router.jsx';
 
 const P = {
@@ -10,6 +10,7 @@ const P = {
   lock: <><rect x="5" y="11" width="14" height="9" rx="2.500" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>, share: <path d="M12 15V4M8 7.500L12 4l4 3.500M5 13v6h14v-6" />,
   book: <path d="M12 6.500C10 5 7 4.500 4 5v13.500c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500zM12 6.500V20" />, flag: <path d="M6 21V4M6 5h12l-3 4 3 4H6" />,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.300 9.300a2.800 2.800 0 1 1 4 3c-.900.500-1.300 1-1.300 1.900M12 17.300v.1" /></>,
+  share: <path d="M12 15V3M7.500 7L12 2.500 16.500 7M8 10.500H6v10.500h12V10.500h-2" />, addbox: <><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M12 8.500v7M8.500 12h7" /></>, tick: <path d="M4.500 12.500l5 5 10-11" />, globe: <><circle cx="12" cy="12" r="9" /><path d="M15.500 8.500l-2 5-5 2 2-5z" /></>,
   phone: <><rect x="6.500" y="2.500" width="11" height="19" rx="2.500" /><path d="M10.500 18.500h3" /></>, pin: <><path d="M12 21.500c4.500-4.500 7-8 7-11.500a7 7 0 0 0-14 0c0 3.500 2.500 7 7 11.500z" /><circle cx="12" cy="10" r="2.500" /></>,
   sound: <path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11" />, mute: <path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9.500l5 5M21.500 9.500l-5 5" />, trophy: <path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4.500 3.500 4.500M17 6h3c0 3-1 4.500-3.500 4.500M12 14v3M8 20h8M9.500 17h5" />,
 };
@@ -72,6 +73,23 @@ export function AppLink({ className = '' }) {
   if (native) return null; // already inside the app
   return url ? <a href={url} className={'app-link ' + className} download><Icon n="phone" s={26} /><span><b>Download app</b>For Android</span></a> : <span className={'app-link soon ' + className}><Icon n="phone" s={26} /><span><b>Android app</b>Coming soon</span></span>;
 }
+// iPhone: Apple has no download file, so this shows how to put the game on the Home Screen
+function IphoneSteps({ onClose }) {
+  const [note, setNote] = useState(''), link = BASE || location.origin;
+  const send = async () => { try { setNote((await share('Play SQL battle', link)) ? '' : 'Link copied.'); } catch { /* closed the share box */ } };
+  const steps = [['globe', <>Open <b>{link.replace(/^https?:\/\//, '')}</b> in <b>Safari</b> on the iPhone.</>], ['share', <>Tap the <b>Share</b> button. If you do not see it, tap the three dots first.</>], ['addbox', <>Scroll down and tap <b>Add to Home Screen</b>.</>], ['tick', <>Tap <b>Add</b>. SQL battle is now with your other apps.</>]];
+  return <Dialog title="Add to iPhone" onClose={onClose}><ol className="steps">{steps.map(([icon, text]) => <li key={icon}><span><Icon n={icon} s={28} /></span><p>{text}</p></li>)}</ol>
+    <p className="small">Links opened inside LinkedIn, Instagram or WhatsApp may not show this option, so use Safari. You may need to log in once more.</p>
+    {!iphone && <Btn kind="white" onClick={send}>Send or copy the link</Btn>}<p className="small" role="status">{note}</p><Btn onClick={onClose}>Got it</Btn></Dialog>;
+}
+// Both buttons together. The one for this phone comes first. Hidden when the game already runs as an app.
+export function GetApp() {
+  const [open, setOpen] = useState(false);
+  if (installed) return null;
+  const add = <button type="button" key="ios" className="app-link ios" onClick={() => setOpen(true)}><Icon n="addbox" s={26} /><span><b>Add to iPhone</b>Free, in Safari</span></button>, get = <AppLink key="android" />;
+  return <section className="get-app"><h2>Get the app</h2><div>{iphone ? [add, get] : [get, add]}</div>{open && <IphoneSteps onClose={() => setOpen(false)} />}</section>;
+}
+
 // Asks the browser for the position, and saves only the name of the city
 export const shareCity = () => new Promise((done, no) => {
   if (!navigator.geolocation) return no(new Error('This device cannot share a location.'));

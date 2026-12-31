@@ -2,7 +2,7 @@ import '@fontsource/baloo-2/latin-500.css'; import '@fontsource/baloo-2/latin-70
 import '@fontsource/jetbrains-mono/latin-500.css'; import '@fontsource/jetbrains-mono/latin-700.css';
 import './styles.css';
 import { Component, useCallback, useEffect, useState } from 'react';
-import { startNative } from './native.js';
+import { installed, startNative } from './native.js';
 import { backdrop } from './backdrop.js';
 import { createRoot } from 'react-dom/client';
 import { api, getToken, listeners, setToken } from './api.js';
@@ -38,7 +38,7 @@ function App() {
       : <div className="center"><Art n="wave" s={150} /><h1>This page does not exist</h1><Btn to="/">Home</Btn></div>;
   const focus = guide || /^\/(level|practice|skip-test)/.test(p), on = (t) => (t === '/' ? p === '/' : p.startsWith(t) || (t === '/worlds' && /^\/(level|skip-test)/.test(p)));
   return <div className={'shell' + (focus ? ' focus' : '') + (p === '/worlds' || p.startsWith('/worlds/') ? ' green-page' : '')}>
-    <nav className="menu" aria-label="Main"><Link to="/" className="logo"><Art n="wave" s={62} />SQL battle</Link>{TABS.map(([to, name, icon]) => <Link key={to} to={to} aria-current={on(to) ? 'page' : undefined}><Icon n={icon} s={24} />{name}</Link>)}<AppLink className="menu-app wide-only" /></nav>
+    <nav className="menu" aria-label="Main"><Link to="/" className="logo"><Art n="wave" s={62} />SQL battle</Link>{TABS.map(([to, name, icon]) => <Link key={to} to={to} aria-current={on(to) ? 'page' : undefined}><Icon n={icon} s={24} />{name}</Link>)}{!installed && <AppLink className="menu-app wide-only" />}</nav>
     <div className="screen">{p === '/' && !guide && <div className="chips phone-only"><span className="chip"><Art n="flame" s={24} />{me.streak}</span><span className="chip"><Art n="bolt" s={24} />{num(me.xp)}</span></div>}<main>{page}</main></div>
   </div>;
 }
